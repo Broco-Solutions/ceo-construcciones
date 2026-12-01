@@ -236,8 +236,8 @@ test('recorrido completo de una obra', async ({ browser }) => {
   await as(browser, 'JEFE_OBRA', async (p) => {
     await p.goto(`/recepciones/${st.orderId}`);
     await p.getByLabel('N.º de remito').fill(`RJ-${SUF}`);
-    const loc = p.getByLabel('Ubicación que recibe');
-    if (!(await loc.inputValue())) await chooseOption(loc, st.locId!);
+    await expect(p.getByText('Destino de recepción')).toBeVisible();
+    await expect(p.getByLabel('Ubicación que recibe')).toHaveCount(0);
     await p.getByTestId('receive-all-pending').click();
     await expect(
       p.getByLabel(/^Cantidad recibida de Cemento portland/),

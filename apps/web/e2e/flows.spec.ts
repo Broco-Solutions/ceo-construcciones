@@ -359,16 +359,16 @@ test('(g) Jefe registra una recepción parcial', async ({ page }) => {
   await page.getByText(st.orderNumber!).locator('visible=true').first().click();
   await page.waitForURL(`**/recepciones/${st.orderId}`);
   await page.getByLabel('N.º de remito').fill(`R-${SUF}`);
-  const loc = page.getByLabel('Ubicación que recibe');
-  if (!(await loc.inputValue())) await chooseOption(loc, st.jefeLoc!.id);
+  await expect(page.getByText('Destino de recepción')).toBeVisible();
+  await expect(page.getByText('Obra Demo Norte', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Ubicación que recibe')).toHaveCount(0);
   await page.getByLabel(/^Cantidad recibida de Cemento portland/).fill('4');
   await snap(page, '08-recepcion-parcial-jefe');
   await page.getByRole('button', { name: 'Revisar recepción' }).click();
   await confirmModal(page, 'Confirmar recepción');
   await toast(page, 'Recepción registrada correctamente');
-  await expect(
-    page.getByText(/Recibida parcial|Parcial/i).first(),
-  ).toBeVisible();
+  await expect(page.getByText('Recepción parcial', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('receipt-history')).toContainText(`R-${SUF}`);
 });
 
 test('(h) Compras reserva stock de galpón y lo transfiere a la obra', async ({

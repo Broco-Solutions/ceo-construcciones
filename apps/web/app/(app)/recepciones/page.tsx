@@ -6,6 +6,7 @@ import { usePaged } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
 import { formatDateTime } from '@/lib/format';
 import { LOCATION_KIND, LookupGate, ORDER_STATUS, StatusPill, useLookups, type OrderStatus, type VisibleOrder } from '@/components/compras/common';
+import '@/components/compras/compras.css';
 
 /** OC con entregas pendientes: Emitidas y con Recepción parcial, filtradas y paginadas por el servidor. */
 const PENDING: { status: OrderStatus; title: string }[] = [
@@ -15,6 +16,7 @@ const PENDING: { status: OrderStatus; title: string }[] = [
 
 function Group({ status, title, lk }: { status: OrderStatus; title: string; lk: ReturnType<typeof useLookups> }) {
   const router = useAppRouter();
+  const { user } = useSession();
   const list = usePaged<VisibleOrder>('/purchase-orders', { status });
   const dest = (o: VisibleOrder) => (o.destination ? `${o.destination.name} (${LOCATION_KIND[o.destination.kind]})` : lk.locationName(o.destinationId));
   const mats = (o: VisibleOrder) => o.lines.map((l) => lk.material(l.materialId)?.name ?? 'Material').join(', ');
@@ -26,7 +28,7 @@ function Group({ status, title, lk }: { status: OrderStatus; title: string; lk: 
         ) : list.loading && !list.data ? (
           <Loading />
         ) : (
-          <DataTable collection={{resource:"purchase-orders",filters:{status},total:list.pagination?.total,reload:list.reload}}
+          <DataTable collection={user?.role === 'JEFE_OBRA' ? undefined : {resource:"purchase-orders",filters:{status},total:list.pagination?.total,reload:list.reload}}
             rows={list.rows}
             rowKey={(o) => o.id}
             onRowClick={(o) => router.push(`/recepciones/${o.id}`)}
@@ -40,13 +42,14 @@ function Group({ status, title, lk }: { status: OrderStatus; title: string; lk: 
               { key: 's', header: 'Estado', render: (o) => <StatusPill map={ORDER_STATUS} value={o.status} /> },
             ]}
             mobile={(o) => (
-              <div className="stack" style={{ gap: 4 }}>
-                <div className="row">
-                  <b style={{ flex: 1, fontSize: 15 }}>OC-{o.number}</b>
+              <div className="cmp-receipt-card stack">
+                <div className="row cmp-receipt-card-heading">
+                  <b>OC-{o.number}</b>
                   <StatusPill map={ORDER_STATUS} value={o.status} />
                 </div>
-                <span className="small">{lk.workName(o.workId)}</span>
-                <span className="small muted">{mats(o)}</span>
+                <b>{lk.workName(o.workId)}</b>
+                <span className="small">Destino: {dest(o)}</span>
+                <span className="small muted">Materiales: {mats(o)}</span>
               </div>
             )}
           />

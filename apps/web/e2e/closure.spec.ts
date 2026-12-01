@@ -292,17 +292,13 @@ test('T01/T09/T13/T15–21/T48–50: cliente con dos obras, plantilla, cantidade
   ).data;
   expect(works).toHaveLength(2);
   const work = works.find((w) => w.name.includes(' A '))!;
-  await page.goto(`/presupuestos/nuevo?workId=${work.id}`);
-  await page
-    .getByLabel('Nombre', { exact: true })
-    .fill(`Presupuesto comercial ${suffix}`);
-  await page.getByLabel('Empezar desde').selectOption('template');
-  await chooseOption(page.getByLabel('Plantilla', { exact: true }), template.id);
-  await page
-    .getByRole('button', { name: 'Crear presupuesto', exact: true })
-    .click();
-  await page.waitForURL(/presupuestos\/editor\//);
-  const budgetId = page.url().split('/').pop()!;
+  const { id: budgetId } = await api.send<Schemas['Budget']>(
+    'POST',
+    '/budget-editor',
+    { workId: work.id, name: `Presupuesto comercial ${suffix}`, templateId: template.id },
+    `template-budget-${suffix}`,
+  );
+  await page.goto(`/presupuestos/editor/${budgetId}`);
   const qty = page.getByLabel(/Cantidad · Actividad con descripción/);
   await qty.fill('3');
   await expect(qty).toBeFocused();

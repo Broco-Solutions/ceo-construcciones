@@ -143,10 +143,31 @@ Si el entorno todavía no existe, `bash CEO_Preparar_Local.sh` comprueba el repo
 
 ## ID 03 · PDF comercial e IVA (3.10 y 3.11)
 
+Validación interna satisfactoria informada por el responsable del proyecto el 01/12/2026. El recorrido queda disponible para regresiones.
+
 1. En una base local aislada, crear un borrador sintético con comitente y obra de prueba y domicilios diferentes. Usar una partida de 2,5 unidades a 4.000.000 por unidad, con recargo cero, para obtener un total de 10.000.000,00. Completar plazo, condiciones, exclusiones y observaciones con texto sintético de varias líneas.
 2. Elegir ARS y **+ IVA** en **Moneda y tratamiento de IVA**. En **Presentación y PDF**, previsualizar y abrir el PDF. Verificar A4 vertical, logo horizontal, dirección de obra, fecha argentina y texto seleccionable. Confirmar seis columnas, rubros destacados y total `$ 10.000.000,00 + IVA`. Para repetir el caso con **IVA incluido** y **No especificado**, usar borradores separados con el mismo total. Verificar que sólo cambie la leyenda. Probar también USD y comprobar que se conserve la moneda informada.
 3. Agregar una partida incluida y otra excluida. Verificar «Incluida en otra partida» y «No se cotiza», con celdas de cantidad e importe vacías. Revisar que el documento muestre los importes comerciales y que la composición, los costos internos y los proveedores queden fuera del texto y los metadatos. Agregar suficientes partidas y notas para continuar en varias páginas. Abrir todas las páginas y revisar los encabezados repetidos, el inicio de cada rubro con su primera partida y la continuidad de descripciones y notas.
 4. Verificar que **EL PRESENTE PRESUPUESTO NO INCLUYE** contenga las exclusiones y que **NOTA** muestre plazo, condiciones y observaciones en ese orden. Emitir R1, guardar su PDF y volver a emitir el mismo borrador. Debe devolver la misma revisión. Cambiar una observación, emitir R2 y comparar el PDF de R1 byte a byte con el guardado. Si hay un antecedente sintético V1 o V2, comprobar también que conserve diseño y bytes, y que una nueva revisión con cambios use V3.
+
+## ID 04 · Habilitación de precios pendientes en preproducción
+
+El 01/12/2026 se comprobó en modo de sólo lectura que la API activa de `pre-produccion` sigue la rama `preproduccion` y usa el PostgreSQL privado de ese entorno. Las 11 migraciones aplicadas coinciden por checksum. Falta `20261130000100_purchase_order_pending_prices`, sin registro iniciado ni cambios parciales en las columnas. El SQL revisado admite `null` en `unitPrice` y agrega `priceEstimated` y `confirmedUnitPrice`. En PostgreSQL local se verificó la migración. En Railway falta acreditar un respaldo recuperable.
+
+1. Identificar el servicio y volumen de PostgreSQL exclusivos de `pre-produccion`. Confirmar un respaldo reciente de ese volumen o un dump de esa base con restauración verificada en un destino aislado. Conservar la evidencia de recuperación.
+2. En una sesión autorizada que alcance esa base, cargar la variable segura `DATABASE_URL` correspondiente y ejecutar desde la raíz `pnpm --filter @ceo/api exec prisma migrate status`. Verificar que la única migración pendiente sea `20261130000100_purchase_order_pending_prices` y que el historial y las columnas sigan sin aplicación parcial. Si cambia el estado observado, revisar la diferencia antes de escribir.
+3. Con el destino, el respaldo y el SQL verificados, ejecutar `pnpm --filter @ceo/api db:deploy` y repetir `pnpm --filter @ceo/api exec prisma migrate status`. Confirmar que el historial quede al día y que el esquema admita `unitPrice = null`.
+4. Con una OC sintética de preproducción, dejar Precio estimativo vacío, crear, comprobar `null` y emitir. Descargar el PDF, registrar una recepción parcial y probar **Actualizar precios** con Compras y Gerencia en OC sintéticas. Comparar los bytes del PDF emitido antes y después. Verificar que una cotización con precio vacío sea rechazada.
+
+## ID 05 · Recepción móvil para Jefe de Obra (4.6, 4.7 y 7.4)
+
+Con una OC sintética emitida y una obra asignada al Jefe, repetir a 390 y 360 px. Para validar también la recepción sin precio, usar una base con la migración del ID 04 aplicada.
+
+1. Abrir **Recepciones**. Encontrar la OC por número, obra, destino, materiales y estado. Comprobar que falten las órdenes para obras ajenas y las destinadas al galpón o patio.
+2. Abrir la OC. Comprobar el destino automático visible y la ausencia de controles económicos. Ingresar un remito y una cantidad parcial, dejando otro material vacío. Verificar el aviso al superar lo pendiente y el botón **Todo** por material.
+3. Tocar **Revisar recepción** y comprobar remito, ubicación y cantidades. Confirmar. La orden queda en recepción parcial, aumenta el stock por lo recibido y el historial muestra remito y usuario. Reintentar la misma recepción si se pierde la respuesta y comprobar un único ingreso de stock.
+4. Reabrir desde **Con recepción parcial** y tocar **Recibir todo lo pendiente**. Confirmar con un nuevo remito y comprobar el estado **Recibida**, ambas entregas en el historial y la ausencia de movimientos de consumo. Verificar que los controles se puedan tocar con la navegación móvil visible.
+5. Repetir con Gerencia y Compras en sus destinos autorizados. Registrar el resultado del piloto con el responsable de CEO.
 
 ## Importaciones Excel y CSV (5.5)
 
