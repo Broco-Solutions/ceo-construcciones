@@ -618,7 +618,7 @@ export async function handlerCommercial(
               exclusions: content.exclusions,
               observations: content.observations,
               deadline: content.deadline,
-              pdfTemplateVersion: 2,
+              pdfTemplateVersion: 3,
               nonPricedLines: content.lines
                 .filter((l) => l.status !== "ACTIVE")
                 .map((l) => ({
@@ -740,7 +740,7 @@ export async function handlerCommercial(
             observations: content.observations,
             deadline: content.deadline,
             issuedAt: new Date().toISOString(),
-            pdfTemplateVersion: 2,
+            pdfTemplateVersion: 3,
             nonPricedLines: content.lines
               .filter((l) => l.status !== "ACTIVE")
               .map((l) => ({

@@ -704,6 +704,12 @@ export function BudgetEditor({ id }: { id: string }) {
             Los importes corresponden a esta valoración. No se realizan
             conversiones automáticas.
           </p>
+          <p className="small muted">
+            El sistema no calcula ni suma IVA. Con &apos;+ IVA&apos;, el PDF
+            muestra el importe informado y esa leyenda. Con &apos;IVA
+            incluido&apos;, mantiene el importe e indica que ya incluye el
+            impuesto.
+          </p>
           {valuation?.reviewing && (
             <div className="alert warn stack">
               <b>Revisión de costos en curso</b>
@@ -967,6 +973,12 @@ export function BudgetEditor({ id }: { id: string }) {
                 Podés previsualizar el PDF, emitir la primera revisión (R1) y
                 descargarla. Si editás el borrador y volvés a emitir, se genera
                 R2 y queda disponible la R1.
+              </p>
+              <p className="small muted">
+                El nuevo formato de CEO agrupa las exclusiones en &apos;El
+                presente presupuesto no incluye&apos; y el plazo, las
+                condiciones y las observaciones en &apos;Nota&apos;. Las
+                revisiones anteriores conservan su formato.
               </p>
               <TextField
                 label="Plazo"
