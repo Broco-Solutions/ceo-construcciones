@@ -421,7 +421,7 @@ test('T01/T09/T13/T15–21/T48–50: cliente con dos obras, plantilla, cantidade
   await chooseOption(page.getByLabel('Moneda', { exact: true }), 'ARS');
   await chooseOption(page
     .getByLabel(/Base impositiva|Tratamiento.*IVA/), 'EXCLUDED');
-  await page.getByLabel('Precio (ARS)', { exact: true }).fill('10');
+  await page.getByLabel('Precio estimativo (opcional) (ARS)', { exact: true }).fill('10');
   await page.getByRole('button', { name: 'Revisar y crear' }).click();
   await confirmModal(page, /Confirmar|Crear/);
   await page.waitForURL(/\/ordenes\/(?!nueva)[^/]+$/);

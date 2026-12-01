@@ -13,7 +13,7 @@ import { positiveQty, type useLookups } from './common';
 
 export type LineDraft = { materialId: string; presentationId: string; quantity: string; unitPrice: string; baseQuantity: string };
 export const emptyLine = (materialId = '', quantity = ''): LineDraft => ({ materialId, presentationId: '', quantity: quantity ? decimalToInput(quantity) : '', unitPrice: '', baseQuantity: '1' });
-export const lineFrom = (l: { materialId: string; presentationId?: string | null; quantity: string; unitPrice: string; baseQuantity: string }): LineDraft => ({
+export const lineFrom = (l: { materialId: string; presentationId?: string | null; quantity: string; unitPrice: string | null; baseQuantity: string }): LineDraft => ({
   materialId: l.materialId,
   presentationId: l.presentationId ?? '',
   quantity: decimalToInput(l.quantity),
@@ -21,17 +21,20 @@ export const lineFrom = (l: { materialId: string; presentationId?: string | null
   baseQuantity: decimalToInput(l.baseQuantity),
 });
 
-/** Valida y convierte a CommercialLineInput; devuelve errores por índice. */
-export function toCommercial(lines: LineDraft[]) {
+type LineValidation<T> = { out: T[]; errors: Record<number, string>; ok: boolean };
+
+export function toCommercial(lines: LineDraft[]): LineValidation<Schemas['CommercialLineInput']>;
+export function toCommercial(lines: LineDraft[], optionalPrice: boolean): LineValidation<Schemas['OrderLineInput']>;
+export function toCommercial(lines: LineDraft[], optionalPrice = false) {
   const errors: Record<number, string> = {};
-  const out: Schemas['CommercialLineInput'][] = [];
+  const out: Schemas['OrderLineInput'][] = [];
   lines.forEach((l, i) => {
     const quantity = positiveQty(l.quantity);
     const price = parseDecimalInput(l.unitPrice);
     const base = positiveQty(l.baseQuantity);
     if (!l.materialId) errors[i] = 'Elegí el material';
     else if (!quantity) errors[i] = 'Cantidad inválida';
-    else if (!price || price.startsWith('-')) errors[i] = 'Precio inválido';
+    else if (price ? price.startsWith('-') : !optionalPrice || !!l.unitPrice.trim()) errors[i] = 'Precio inválido';
     else if (!base) errors[i] = 'Cantidad base inválida';
     else out.push({ materialId: l.materialId, presentationId: l.presentationId || undefined, quantity, unitPrice: price, baseQuantity: base });
   });
@@ -48,6 +51,7 @@ export function CommercialLines({
   lockMaterials,
   errors = {},
   currency,
+  optionalPrice = false,
 }: {
   lines: LineDraft[];
   onChange: (l: LineDraft[]) => void;
@@ -56,12 +60,14 @@ export function CommercialLines({
   lockMaterials?: boolean;
   errors?: Record<number, string>;
   currency?: string;
+  optionalPrice?: boolean;
 }) {
   const uid = useId();
   const [chosen,setChosen]=useState<Record<string,Schemas['Material']>>({}),[notice,setNotice]=useState('');
   const set = (i: number, patch: Partial<LineDraft>) => onChange(lines.map((l, n) => (n === i ? { ...l, ...patch } : l)));
   return (
     <div className="stack">
+      {optionalPrice && <p className="hint">Podés completar el precio más adelante. Dejarlo vacío no equivale a $0.</p>}
       {notice&&<p className="note" role="status">{notice}</p>}
       {errors[-1] && <div className="alert bad">{errors[-1]}</div>}
       {lines.map((l, i) => {
@@ -81,7 +87,7 @@ export function CommercialLines({
                 </div>
                 <EntityPicker<Schemas['Presentation']> resource="presentations" label="Presentación" value={l.presentationId} disabled={!l.materialId} query={{materialId:l.materialId,active:true,supplierId:supplierId||undefined}} onChange={p=>set(i,{presentationId:p?.id??'',baseQuantity:p?decimalToInput(p.baseQuantity):'1'})} placeholder="Sin presentación (precio por unidad base)"/>
                 <div className="field">
-                  <label htmlFor={`${uid}-u-${i}`}>Precio{currency ? ` (${currency})` : ''}</label>
+                  <label htmlFor={`${uid}-u-${i}`}>{optionalPrice ? 'Precio estimativo (opcional)' : 'Precio'}{currency ? ` (${currency})` : ''}</label>
                   <input id={`${uid}-u-${i}`} className="input" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: e.target.value })} />
                 </div>
                 <div className="field">

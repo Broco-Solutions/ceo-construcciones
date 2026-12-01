@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { D } from "../src/modules/shared";
-import { exactOrderAmount } from "../src/modules/procurement";
+import { commercialLine, exactOrderAmount, orderLineAmount, orderLineSchema } from "../src/modules/procurement";
 
 describe("importes de OC sin política de redondeo implícita", () => {
   it("respeta la base de presentación y conserva precisión de Decimal", () => {
@@ -23,4 +23,17 @@ describe("importes de OC sin política de redondeo implícita", () => {
     expect(amount("0.00000001", "0.1", "1")).toBeNull();
     expect(amount("5", "0", "3")?.toFixed()).toBe("0");
   });
+});
+
+it("distingue precio pendiente y cero explícito sin cambiar las cotizaciones", () => {
+  const line = { materialId: "material", quantity: "3", baseQuantity: "1" };
+  expect(orderLineSchema.safeParse(line).success).toBe(true);
+  expect(orderLineSchema.safeParse({ ...line, unitPrice: null }).success).toBe(true);
+  expect(orderLineSchema.safeParse({ ...line, unitPrice: "" }).success).toBe(false);
+  expect(commercialLine.safeParse(line).success).toBe(false);
+  expect(commercialLine.safeParse({ ...line, unitPrice: null }).success).toBe(false);
+  expect(commercialLine.safeParse({ ...line, unitPrice: "0" }).success).toBe(true);
+  const quantity = { quantity: D(3), baseQuantity: D(1) };
+  expect(orderLineAmount(quantity, null, true)).toBeNull();
+  expect(orderLineAmount(quantity, D(0), true)?.toFixed()).toBe("0");
 });

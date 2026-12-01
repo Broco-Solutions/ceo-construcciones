@@ -517,7 +517,7 @@ describe.skipIf(!enabled)("plantillas oficiales y confirmación con PostgreSQL",
     }
     const order = await db.purchaseOrder.findUniqueOrThrow({ where: { id: orderId }, include: { lines: true, receipts: true } });
     expect(order).toMatchObject({ status: "ISSUED", workId: null, taxBasis: "EXCLUDED", receipts: [] });
-    expect(order.lines.map((line) => line.unitPrice.toFixed())).toEqual(expect.arrayContaining(["7210.5", "11.12345678"]));
+    expect(order.lines.map((line) => line.unitPrice?.toFixed())).toEqual(expect.arrayContaining(["7210.5", "11.12345678"]));
     const work = await db.work.findUniqueOrThrow({ where: { code: code("W") }, include: { location: true, client: true } });
     expect(work.client?.code).toBe(code("C"));
     expect(work.client?.phone).toBe("00123");

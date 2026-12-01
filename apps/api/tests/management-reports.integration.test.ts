@@ -60,6 +60,7 @@ async function order(
     baseQuantity: string;
     presentationId?: string;
   }[],
+  confirm = true,
 ) {
   const dest = workId
     ? (await db.location.findUniqueOrThrow({ where: { workId } })).id
@@ -73,6 +74,12 @@ async function order(
     lines,
   });
   await f.data(`purchase-orders/${o.id}/status`, "POST", { status: "ISSUED" });
+  if (confirm)
+    await f.data(`purchase-orders/${o.id}/prices`, "PUT", {
+      lines: o.lines.map((line: { id: string; unitPrice: string }) => ({
+        orderLineId: line.id, unitPrice: line.unitPrice,
+      })),
+    });
   return o;
 }
 describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
@@ -266,6 +273,23 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
       const r=await f.data(`reports/purchases?clientId=${client}`);expect(r.rows.find((o:{id:string})=>o.id===legacy.id).totalAmount).toBeNull();expect(r.totals.unvaluedPurchases).toBe(1);expect(r.totals.purchases).toEqual([{currency:'ARS',taxBasis:'EXCLUDED',amount:'6.67'},{currency:'USD',taxBasis:'EXCLUDED',amount:'10.00'}]);
       const clients=await f.data(`reports/clients?clientId=${client}`);expect(clients.rows[0].unvaluedPurchases).toBe(1);
       const response=await f.call(`reports/purchases/export?clientId=${client}`),book=new ExcelJS.Workbook();await book.xlsx.load(await response.arrayBuffer());expect(book.worksheets[0].getRow(2).getCell(8).value).toMatch(/Sin importe comparable/);
+    });
+
+    it("ID 04: excluye los estimativos de los totales de compras hasta confirmarlos", async () => {
+      const estimated = await order(w1, "ARS", [
+        { materialId: materials[0], quantity: "2", baseQuantity: "1", unitPrice: "31" },
+      ], false);
+      const report = () => f.data(`reports/purchases?clientId=${client}`);
+      const rowFor = (result: Awaited<ReturnType<typeof report>>) =>
+        result.rows.find((row: { id: string }) => row.id === estimated.id);
+      const before = await report();
+      expect(rowFor(before).totalAmount).toBeNull();
+      await f.data(`purchase-orders/${estimated.id}/prices`, "PUT", {
+        lines: [{ orderLineId: estimated.lines[0].id, unitPrice: "33.50" }],
+      });
+      const after = await report();
+      expect(rowFor(after).totalAmount).toBe("67.00");
+      expect(after.totals.unvaluedPurchases).toBe(before.totals.unvaluedPurchases - 1);
     });
   },
 );

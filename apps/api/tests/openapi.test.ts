@@ -141,6 +141,7 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/purchase-orders": ["get", "post"],
       "/purchase-orders/{id}": ["get", "patch"],
       "/purchase-orders/{id}/status": ["post"],
+      "/purchase-orders/{id}/prices": ["put"],
       "/purchase-orders/{id}/invoice-reference": ["put"],
       "/purchase-orders/{id}/receipts": ["get", "post"],
       "/purchase-orders/{id}/pdf": ["get"],

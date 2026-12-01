@@ -55,11 +55,10 @@ function NuevaOC() {
     if (def) setDestinationId(def.id);
   }, [lk.locations.rows, workId, destinationId]);
 
-  // Un replay idempotente con clave del contrato anterior devuelve LegacyOrderDetail (sin createdByName/pendingQuantity/importes):
-  // sólo se usan id/number, y el detalle se consulta con GET /purchase-orders/{id} al navegar, sin repetir el POST.
+  // Una clave histórica devuelve su respuesta original. Al navegar se consulta el detalle vigente.
   const create = useMutation((key: string, body: Schemas['OrderInput']) => api.post<{ data: Schemas['OrderWriteResult'] }>('/purchase-orders', body, { idempotencyKey: key }));
   const errs = fieldErrors(create.error);
-  const v = toCommercial(lines);
+  const v = toCommercial(lines, !quotationId);
 
   const review = () => {
     setLineErr(v.errors);
@@ -142,7 +141,7 @@ function NuevaOC() {
                   ))}
                 </div>
               ) : (
-                <CommercialLines lines={lines} onChange={setLines} supplierId={supplierId} lk={lk} lockMaterials={mode === 'request'} errors={lineErr} currency={currency} />
+                <CommercialLines lines={lines} onChange={setLines} supplierId={supplierId} lk={lk} lockMaterials={mode === 'request'} errors={lineErr} currency={currency} optionalPrice />
               )}
             </Card>
             {(requestId || quotationId) && <ExistingOrdersWarning existing={existing} ack={ackExisting} onAck={setAckExisting} />}

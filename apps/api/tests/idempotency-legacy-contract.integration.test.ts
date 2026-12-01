@@ -196,7 +196,13 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
     it("repite una OC económica antigua sin duplicarla y GET devuelve el detalle enriquecido", async () => {
       const materialId = await material();
       const { body, key, data } = await order(materialId);
-      const legacy = structuredClone(data);
+      const previous = structuredClone(data);
+      for (const line of previous.lines) {
+        delete line.priceEstimated;
+        delete line.confirmedUnitPrice;
+        delete line.priceStatus;
+      }
+      const legacy = structuredClone(previous);
       for (const field of [
         "supplier",
         "destination",
@@ -211,20 +217,19 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
         delete line.pendingQuantity;
         delete line.lineAmount;
       }
-      await legacySnapshot(adminId, "purchase-order", key, legacy);
+      await db.purchaseOrderLine.updateMany({
+        where: { orderId: data.id },
+        data: { priceEstimated: null },
+      });
       const beforeAudit = await db.auditLog.count({
         where: { entityType: "PurchaseOrder", entityId: data.id },
       });
-      expect(
-        await call(
-          "purchase-orders",
-          "POST",
-          "/purchase-orders",
-          body,
-          admin,
-          key,
-        ),
-      ).toEqual(legacy);
+      for (const snapshot of [previous, legacy]) {
+        await legacySnapshot(adminId, "purchase-order", key, snapshot);
+        expect(
+          await call("purchase-orders", "POST", "/purchase-orders", body, admin, key),
+        ).toEqual(snapshot);
+      }
       expect(
         await db.purchaseOrder.count({
           where: { lines: { some: { materialId } } },
@@ -244,7 +249,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
         createdByName: "Actor legado GERENCIA",
         totalAmount: "50",
         destination: { id: locationId },
-        lines: [{ pendingQuantity: "5", lineAmount: "50" }],
+        lines: [{ pendingQuantity: "5", lineAmount: "50", priceStatus: "CONFIRMED" }],
       });
       expect(detail).not.toHaveProperty("createdBy");
     });

@@ -7,7 +7,7 @@ import { Minus, Plus } from 'lucide-react';
 import type { Schemas } from '@/lib/api';
 import { useAll, useApi } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
-import { formatDateTime, parseDecimalInput } from '@/lib/format';
+import { formatDateTime, formatMoney, parseDecimalInput } from '@/lib/format';
 import { Card, ErrorBox, Loading, Pill } from '@/components/ui';
 
 export type Work = Schemas['WorkList'];
@@ -182,6 +182,7 @@ const ACTIONS: Record<string, string> = {
   UPDATE: 'Modificación',
   SELECT: 'Selección',
   INVOICE_REFERENCE: 'Referencia de factura',
+  CONFIRM_PRICES: 'Actualización de precios',
   RECEIVE: 'Recepción',
 };
 function describe(log: AuditLog, statusMap?: Record<string, [string, Tone]>, locationName?: (id: string) => string) {
@@ -273,9 +274,9 @@ export function positiveQty(input: string): string | null {
 
 export const ROUNDING_WARNING = 'Importe no calculado: falta definir política de redondeo (validación CEO pendiente)';
 
-/** Advertencia cuando el servidor no informa importes (amountWarning o null). Nunca se calcula en JS. */
 export function AmountWarning({ order }: { order: OrderDetail }) {
-  const missing = order.amountWarning === 'ROUNDING_POLICY_REQUIRED' || order.totalAmount === null || order.lines.some((l) => l.lineAmount === null);
+  const missing = order.amountWarning === 'ROUNDING_POLICY_REQUIRED'
+    || order.lines.some((line) => line.lineAmount === null && line.priceStatus !== 'PENDING');
   if (!missing) return null;
   return (
     <div className="alert warn" role="alert" data-testid="oc-rounding-warning">
@@ -286,6 +287,23 @@ export function AmountWarning({ order }: { order: OrderDetail }) {
       </div>
     </div>
   );
+}
+
+export function OrderUnitPrice({ line, currency }: { line: OrderDetail['lines'][number]; currency: string }) {
+  const price = line.confirmedUnitPrice ?? line.unitPrice;
+  if (price === null) return <>Pendiente</>;
+  return <>{formatMoney(price, currency)} · {line.priceStatus === 'ESTIMATED' ? 'Estimativo' : 'Confirmado'}</>;
+}
+
+export function OrderTotal({ order }: { order: OrderDetail }) {
+  let total: string;
+  if (order.lines.some((line) => line.priceStatus === 'PENDING')) total = 'Total pendiente de completar';
+  else if (order.totalAmount === null) total = 'Total: no calculado';
+  else {
+    const label = order.lines.some((line) => line.priceStatus === 'ESTIMATED') ? 'Total estimativo' : 'Total';
+    total = `${label}: ${formatMoney(order.totalAmount, order.currency)}`;
+  }
+  return <b data-testid="oc-total-amount">{total}</b>;
 }
 
 /* ---------- OC existentes para un pedido / cotización ---------- */

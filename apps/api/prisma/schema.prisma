@@ -545,18 +545,20 @@ model OrderAmountPolicy {
 }
 
 model PurchaseOrderLine {
-  id               String        @id @default(cuid())
-  orderId          String
-  order            PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  materialId       String
-  material         Material      @relation(fields: [materialId], references: [id], onDelete: Restrict)
-  presentationId   String?
-  presentation     Presentation? @relation(fields: [presentationId], references: [id], onDelete: Restrict)
-  quantity         Decimal       @db.Decimal(24, 8)
-  receivedQuantity Decimal       @default(0) @db.Decimal(24, 8)
-  unitPrice        Decimal       @db.Decimal(24, 8)
-  baseQuantity     Decimal       @default(1) @db.Decimal(24, 8)
-  receiptLines     ReceiptLine[]
+  id                 String        @id @default(cuid())
+  orderId            String
+  order              PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  materialId         String
+  material           Material      @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  presentationId     String?
+  presentation       Presentation? @relation(fields: [presentationId], references: [id], onDelete: Restrict)
+  quantity           Decimal       @db.Decimal(24, 8)
+  receivedQuantity   Decimal       @default(0) @db.Decimal(24, 8)
+  unitPrice          Decimal?      @db.Decimal(24, 8)
+  priceEstimated     Boolean?
+  confirmedUnitPrice Decimal?    @db.Decimal(24, 8)
+  baseQuantity       Decimal       @default(1) @db.Decimal(24, 8)
+  receiptLines       ReceiptLine[]
 }
 
 model Receipt {

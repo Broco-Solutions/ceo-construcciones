@@ -20170,7 +20170,6 @@
                   {
                     "materialId": "ejemplo",
                     "quantity": "1",
-                    "unitPrice": "1",
                     "baseQuantity": "1"
                   }
                 ]
@@ -20530,7 +20529,7 @@
                   "lines": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/CommercialLineInput"
+                      "$ref": "#/components/schemas/OrderLineInput"
                     },
                     "minItems": 1,
                     "maxItems": 500
@@ -21820,6 +21819,196 @@
               },
               "example": {
                 "status": "ISSUED"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/purchase-orders/{id}/prices": {
+      "put": {
+        "operationId": "put__purchase_orders_id_prices",
+        "summary": "Confirmar precios de una OC emitida o recibida",
+        "tags": [
+          "purchase-orders"
+        ],
+        "x-roles": [
+          "GERENCIA",
+          "COMPRAS"
+        ],
+        "description": "Actualiza únicamente los renglones indicados, en la moneda y por la cantidad base de la OC. Registra actor, fecha y valores anteriores. Conserva la presentación comercial emitida.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operación completada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderDetail"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "JSON/entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión requerida/vencida o credenciales inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol, recurso u Origin prohibido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto de negocio, concurrencia o idempotencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validación o integridad fallida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos de acceso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Configuración Origin faltante",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderPricesInput"
+              },
+              "example": {
+                "lines": [
+                  {
+                    "orderLineId": "ejemplo",
+                    "unitPrice": "1"
+                  }
+                ]
               }
             }
           }
@@ -34896,9 +35085,38 @@
             "description": "Decimal serializado como texto, nunca float."
           },
           "unitPrice": {
-            "type": "string",
-            "pattern": "^-?\\d+(\\.\\d+)?$",
-            "description": "Decimal serializado como texto, nunca float."
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceEstimated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmedUnitPrice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "baseQuantity": {
             "type": "string",
@@ -34914,6 +35132,8 @@
           "quantity",
           "receivedQuantity",
           "unitPrice",
+          "priceEstimated",
+          "confirmedUnitPrice",
           "baseQuantity"
         ],
         "additionalProperties": false
@@ -37129,6 +37349,79 @@
         ],
         "additionalProperties": false
       },
+      "OrderLineInput": {
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "presentationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+          },
+          "unitPrice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseQuantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+          }
+        },
+        "required": [
+          "materialId",
+          "quantity",
+          "baseQuantity"
+        ],
+        "additionalProperties": false
+      },
+      "OrderPricesInput": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orderLineId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "unitPrice": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+                }
+              },
+              "required": [
+                "orderLineId",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "additionalProperties": false
+      },
       "QuotationInput": {
         "type": "object",
         "properties": {
@@ -37282,8 +37575,15 @@
                   "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
                 },
                 "unitPrice": {
-                  "type": "string",
-                  "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "baseQuantity": {
                   "type": "string",
@@ -37293,7 +37593,6 @@
               "required": [
                 "materialId",
                 "quantity",
-                "unitPrice",
                 "baseQuantity"
               ],
               "additionalProperties": false
@@ -39087,9 +39386,31 @@
             "description": "Decimal serializado como texto, nunca float."
           },
           "unitPrice": {
-            "type": "string",
-            "pattern": "^-?\\d+(\\.\\d+)?$",
-            "description": "Decimal serializado como texto, nunca float."
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceEstimated": {
+            "type": "boolean"
+          },
+          "confirmedUnitPrice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "baseQuantity": {
             "type": "string",
@@ -39112,6 +39433,14 @@
                 "type": "null"
               }
             ]
+          },
+          "priceStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ESTIMATED",
+              "CONFIRMED"
+            ]
           }
         },
         "required": [
@@ -39122,9 +39451,12 @@
           "quantity",
           "receivedQuantity",
           "unitPrice",
+          "priceEstimated",
+          "confirmedUnitPrice",
           "baseQuantity",
           "pendingQuantity",
-          "lineAmount"
+          "lineAmount",
+          "priceStatus"
         ],
         "additionalProperties": false
       },
@@ -39325,6 +39657,9 @@
                 "const": "ROUNDING_POLICY_REQUIRED"
               },
               {
+                "const": "PRICE_PENDING"
+              },
+              {
                 "type": "null"
               }
             ]
@@ -39361,7 +39696,370 @@
           "amountWarning"
         ],
         "additionalProperties": false,
-        "description": "OC nuevas: HALF_UP a 2 decimales por importe extendido, total como suma de líneas; precios y equivalencias originales intactos, sin agregar IVA. OC históricas sin política: importes exactos hasta 8 decimales; si no son representables, null y ROUNDING_POLICY_REQUIRED."
+        "description": "unitPrice conserva el precio original; confirmedUnitPrice contiene la actualización posterior. lineAmount y totalAmount usan el precio vigente, con HALF_UP a 2 decimales por renglón en OC nuevas y sin agregar IVA. Si falta algún precio, totalAmount es null y amountWarning es PRICE_PENDING. Los importes históricos sin política requieren una división exacta hasta 8 decimales."
+      },
+      "LegacyOrderLine": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "materialId": {
+            "type": "string"
+          },
+          "presentationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "receivedQuantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "baseQuantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "materialId",
+          "presentationId",
+          "quantity",
+          "receivedQuantity",
+          "unitPrice",
+          "baseQuantity"
+        ],
+        "additionalProperties": false
+      },
+      "PreviousOrderLineDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "materialId": {
+            "type": "string"
+          },
+          "presentationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "receivedQuantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "baseQuantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "pendingQuantity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "lineAmount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "materialId",
+          "presentationId",
+          "quantity",
+          "receivedQuantity",
+          "unitPrice",
+          "baseQuantity",
+          "pendingQuantity",
+          "lineAmount"
+        ],
+        "additionalProperties": false
+      },
+      "PreviousOrderDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "supplierId": {
+            "type": "string"
+          },
+          "workId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quotationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destinationId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PurchaseOrderStatus"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "taxBasis": {
+            "$ref": "#/components/schemas/TaxBasis"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceNumber": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceLoadedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceLoadedById": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviousOrderLineDetail"
+            }
+          },
+          "supplier": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "code",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "destination": {
+            "$ref": "#/components/schemas/LocationSummary"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "code",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdByName": {
+            "type": "string"
+          },
+          "invoiceLoadedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalAmount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "Decimal serializado como texto, nunca float."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amountWarning": {
+            "anyOf": [
+              {
+                "const": "ROUNDING_POLICY_REQUIRED"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notesPublic": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "supplierId",
+          "workId",
+          "requestId",
+          "quotationId",
+          "destinationId",
+          "status",
+          "currency",
+          "taxBasis",
+          "notes",
+          "invoiceNumber",
+          "invoiceLoadedAt",
+          "invoiceLoadedById",
+          "createdById",
+          "createdAt",
+          "updatedAt",
+          "lines",
+          "supplier",
+          "destination",
+          "work",
+          "createdByName",
+          "invoiceLoadedByName",
+          "totalAmount",
+          "amountWarning"
+        ],
+        "additionalProperties": false
       },
       "LegacyOrderDetail": {
         "type": "object",
@@ -39472,7 +40170,7 @@
           "lines": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PurchaseOrderLine"
+              "$ref": "#/components/schemas/LegacyOrderLine"
             }
           }
         },
@@ -39504,10 +40202,13 @@
             "$ref": "#/components/schemas/OrderDetail"
           },
           {
+            "$ref": "#/components/schemas/PreviousOrderDetail"
+          },
+          {
             "$ref": "#/components/schemas/LegacyOrderDetail"
           }
         ],
-        "description": "Nueva OC devuelve OrderDetail. Una clave idempotente creada con el contrato anterior conserva LegacyOrderDetail; consultar GET /purchase-orders/{id} para descripciones/importes actuales, sin volver a crear."
+        "description": "Una nueva OC devuelve OrderDetail. Las claves idempotentes históricas conservan la respuesta original. Consultar GET /purchase-orders/{id} para ver el detalle vigente."
       },
       "ChiefOrderLine": {
         "type": "object",

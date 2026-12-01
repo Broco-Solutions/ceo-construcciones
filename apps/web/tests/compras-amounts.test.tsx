@@ -9,7 +9,8 @@ vi.hoisted(async () => {
   (globalThis as { React?: unknown }).React = (await import('react')).default;
 });
 vi.mock('@/lib/session', () => ({ useSession: () => ({ user: { id: 'u1', name: 'Yo' }, can: () => true }) }));
-import { AmountWarning, ROUNDING_WARNING, ExistingOrdersWarning, type OrderDetail } from '@/components/compras/common';
+import { AmountWarning, ROUNDING_WARNING, ExistingOrdersWarning, OrderTotal, OrderUnitPrice, type OrderDetail } from '@/components/compras/common';
+import { emptyLine, lineFrom, toCommercial } from '@/components/compras/CommercialLines';
 
 afterEach(cleanup);
 
@@ -48,5 +49,40 @@ describe('ExistingOrdersWarning', () => {
   it('no muestra nada sin órdenes', () => {
     render(<ExistingOrdersWarning existing={{ rows: [], total: 0, loading: false, error: null }} ack={false} onAck={() => {}} />);
     expect(screen.queryByTestId('oc-duplicate-warning')).toBeNull();
+  });
+});
+
+describe('Precios de órdenes de compra', () => {
+  it('conserva el precio vacío como null y el cero explícito como decimal', () => {
+    const line = emptyLine('material', '2');
+    expect(toCommercial([line]).ok).toBe(false);
+    expect(toCommercial([line], true)).toMatchObject({ ok: true, out: [{ unitPrice: null }] });
+    expect(toCommercial([{ ...line, unitPrice: '0' }], true)).toMatchObject({ ok: true, out: [{ unitPrice: '0' }] });
+    expect(toCommercial([{ ...line, unitPrice: '3,25' }], true)).toMatchObject({ ok: true, out: [{ unitPrice: '3.25' }] });
+    expect(toCommercial([{ ...line, unitPrice: 'xyz' }], true).ok).toBe(false);
+    expect(lineFrom({ ...line, unitPrice: null }).unitPrice).toBe('');
+  });
+
+  it('muestra Pendiente y oculta el total parcial y el aviso de redondeo', () => {
+    const pending = { unitPrice: null, confirmedUnitPrice: null, priceStatus: 'PENDING', lineAmount: null } as OrderDetail['lines'][number];
+    const estimated = { ...pending, priceStatus: 'ESTIMATED', unitPrice: '5', lineAmount: '10' } as const;
+    const order: OrderDetail = { ...base, lines: [pending, estimated], totalAmount: null, amountWarning: 'PRICE_PENDING' };
+    render(<><OrderUnitPrice line={pending} currency="ARS" /><OrderTotal order={order} /><AmountWarning order={order} /></>);
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+    expect(screen.getByTestId('oc-total-amount').textContent).toBe('Total pendiente de completar');
+    expect(screen.queryByTestId('oc-rounding-warning')).toBeNull();
+  });
+
+  it('etiqueta el total y los precios estimativos, incluso el cero explícito', () => {
+    const estimated = { priceStatus: 'ESTIMATED', unitPrice: '0', confirmedUnitPrice: null } as OrderDetail['lines'][number];
+    const confirmed = { ...estimated, priceStatus: 'CONFIRMED', confirmedUnitPrice: '5' } as const;
+    render(<>
+      <OrderUnitPrice line={estimated} currency="ARS" />
+      <OrderUnitPrice line={confirmed} currency="ARS" />
+      <OrderTotal order={{ ...base, lines: [estimated, confirmed] }} />
+    </>);
+    expect(screen.getByText(/0,00 · Estimativo/)).toBeTruthy();
+    expect(screen.getByText(/5,00 · Confirmado/)).toBeTruthy();
+    expect(screen.getByTestId('oc-total-amount').textContent).toMatch(/^Total estimativo/);
   });
 });

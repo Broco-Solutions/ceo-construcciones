@@ -47,6 +47,8 @@ import {
   commercialLine,
   quotationSchema,
   orderSchema,
+  orderLineSchema,
+  orderPricesSchema,
   receiptSchema,
 } from "../apps/api/src/modules/procurement";
 import { schemas as importSchemas } from "../apps/api/src/modules/imports";
@@ -247,6 +249,8 @@ for (const [name, schema] of Object.entries({
   VersionInput: versionSchema,
   RequestInput: requestSchema,
   CommercialLineInput: commercialLine,
+  OrderLineInput: orderLineSchema,
+  OrderPricesInput: orderPricesSchema,
   QuotationInput: quotationSchema,
   OrderInput: orderSchema,
   ReceiptInput: receiptSchema,
@@ -418,8 +422,10 @@ add(
 extend("RequestDetail", "MaterialRequest", { lines: arr(ref("RequestLine")) });
 extend("QuotationDetail", "Quotation", { lines: arr(ref("QuotationLine")) });
 extend("OrderLineDetail", "PurchaseOrderLine", {
+  priceEstimated: bool,
   pendingQuantity: dec,
   lineAmount: nullable(dec),
+  priceStatus: { type: "string", enum: ["PENDING", "ESTIMATED", "CONFIRMED"] },
 });
 extend("OrderDetail", "PurchaseOrder", {
   lines: arr(ref("OrderLineDetail")),
@@ -430,19 +436,32 @@ extend("OrderDetail", "PurchaseOrder", {
   invoiceLoadedByName: nullable(str),
   totalAmount: nullable(dec),
   amountWarning: {
-    anyOf: [{ const: "ROUNDING_POLICY_REQUIRED" }, { type: "null" }],
+    anyOf: [{ const: "ROUNDING_POLICY_REQUIRED" }, { const: "PRICE_PENDING" }, { type: "null" }],
   },
 });
 schemas.OrderDetail.properties.notesPublic = bool;
 schemas.OrderDetail.description =
-  "OC nuevas: HALF_UP a 2 decimales por importe extendido, total como suma de líneas; precios y equivalencias originales intactos, sin agregar IVA. OC históricas sin política: importes exactos hasta 8 decimales; si no son representables, null y ROUNDING_POLICY_REQUIRED.";
+  "unitPrice conserva el precio original; confirmedUnitPrice contiene la actualización posterior. lineAmount y totalAmount usan el precio vigente, con HALF_UP a 2 decimales por renglón en OC nuevas y sin agregar IVA. Si falta algún precio, totalAmount es null y amountWarning es PRICE_PENDING. Los importes históricos sin política requieren una división exacta hasta 8 decimales.";
+const legacyOrderLine = { ...schemas.PurchaseOrderLine.properties };
+delete legacyOrderLine.confirmedUnitPrice;
+delete legacyOrderLine.priceEstimated;
+legacyOrderLine.unitPrice = dec;
+add("LegacyOrderLine", obj(legacyOrderLine));
+extend("PreviousOrderLineDetail", "LegacyOrderLine", {
+  pendingQuantity: dec,
+  lineAmount: nullable(dec),
+});
+extend("PreviousOrderDetail", "OrderDetail", {
+  lines: arr(ref("PreviousOrderLineDetail")),
+  amountWarning: nullable({ const: "ROUNDING_POLICY_REQUIRED" }),
+});
 extend("LegacyOrderDetail", "PurchaseOrder", {
-  lines: arr(ref("PurchaseOrderLine")),
+  lines: arr(ref("LegacyOrderLine")),
 });
 add("OrderWriteResult", {
-  anyOf: [ref("OrderDetail"), ref("LegacyOrderDetail")],
+  anyOf: [ref("OrderDetail"), ref("PreviousOrderDetail"), ref("LegacyOrderDetail")],
   description:
-    "Nueva OC devuelve OrderDetail. Una clave idempotente creada con el contrato anterior conserva LegacyOrderDetail; consultar GET /purchase-orders/{id} para descripciones/importes actuales, sin volver a crear.",
+    "Una nueva OC devuelve OrderDetail. Las claves idempotentes históricas conservan la respuesta original. Consultar GET /purchase-orders/{id} para ver el detalle vigente.",
 });
 add(
   "ChiefOrderLine",
@@ -1989,7 +2008,7 @@ operation(
         notes: { type: "string", maxLength: 4000 },
         lines: {
           type: "array",
-          items: ref("CommercialLineInput"),
+          items: ref("OrderLineInput"),
           minItems: 1,
           maxItems: 500,
         },
@@ -2006,6 +2025,17 @@ operation(
   {
     roles: buyers,
     input: obj({ status: { type: "string", enum: ["ISSUED", "CANCELLED"] } }),
+  },
+);
+operation(
+  "/purchase-orders/{id}/prices",
+  "put",
+  "Confirmar precios de una OC emitida o recibida",
+  ref("OrderDetail"),
+  {
+    roles: buyers,
+    input: ref("OrderPricesInput"),
+    description: "Actualiza únicamente los renglones indicados, en la moneda y por la cantidad base de la OC. Registra actor, fecha y valores anteriores. Conserva la presentación comercial emitida.",
   },
 );
 operation(

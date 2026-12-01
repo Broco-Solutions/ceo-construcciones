@@ -1768,6 +1768,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-orders/{id}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirmar precios de una OC emitida o recibida
+         * @description Actualiza únicamente los renglones indicados, en la moneda y por la cantidad base de la OC. Registra actor, fecha y valores anteriores. Conserva la presentación comercial emitida.
+         */
+        put: operations["put__purchase_orders_id_prices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-orders/{id}/invoice-reference": {
         parameters: {
             query?: never;
@@ -3093,8 +3113,9 @@ export interface components {
             quantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             receivedQuantity: string;
-            /** @description Decimal serializado como texto, nunca float. */
-            unitPrice: string;
+            unitPrice: string | null;
+            priceEstimated: boolean | null;
+            confirmedUnitPrice: string | null;
             /** @description Decimal serializado como texto, nunca float. */
             baseQuantity: string;
         };
@@ -3519,6 +3540,19 @@ export interface components {
             unitPrice: string;
             baseQuantity: string;
         };
+        OrderLineInput: {
+            materialId: string;
+            presentationId?: string;
+            quantity: string;
+            unitPrice?: string | null;
+            baseQuantity: string;
+        };
+        OrderPricesInput: {
+            lines: {
+                orderLineId: string;
+                unitPrice: string;
+            }[];
+        };
         QuotationInput: {
             supplierId: string;
             requestId?: string;
@@ -3552,7 +3586,7 @@ export interface components {
                 materialId: string;
                 presentationId?: string;
                 quantity: string;
-                unitPrice: string;
+                unitPrice?: string | null;
                 baseQuantity: string;
             }[];
         };
@@ -3886,15 +3920,18 @@ export interface components {
             quantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             receivedQuantity: string;
-            /** @description Decimal serializado como texto, nunca float. */
-            unitPrice: string;
+            unitPrice: string | null;
+            priceEstimated: boolean;
+            confirmedUnitPrice: string | null;
             /** @description Decimal serializado como texto, nunca float. */
             baseQuantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             pendingQuantity: string;
             lineAmount: string | null;
+            /** @enum {string} */
+            priceStatus: "PENDING" | "ESTIMATED" | "CONFIRMED";
         };
-        /** @description OC nuevas: HALF_UP a 2 decimales por importe extendido, total como suma de líneas; precios y equivalencias originales intactos, sin agregar IVA. OC históricas sin política: importes exactos hasta 8 decimales; si no son representables, null y ROUNDING_POLICY_REQUIRED. */
+        /** @description unitPrice conserva el precio original; confirmedUnitPrice contiene la actualización posterior. lineAmount y totalAmount usan el precio vigente, con HALF_UP a 2 decimales por renglón en OC nuevas y sin agregar IVA. Si falta algún precio, totalAmount es null y amountWarning es PRICE_PENDING. Los importes históricos sin política requieren una división exacta hasta 8 decimales. */
         OrderDetail: {
             id: string;
             number: number;
@@ -3916,6 +3953,75 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             lines: components["schemas"]["OrderLineDetail"][];
+            supplier: {
+                id: string;
+                code: string;
+                name: string;
+            };
+            destination: components["schemas"]["LocationSummary"];
+            work: {
+                id: string;
+                code: string;
+                name: string;
+            } | null;
+            createdByName: string;
+            invoiceLoadedByName: string | null;
+            totalAmount: string | null;
+            amountWarning: "ROUNDING_POLICY_REQUIRED" | "PRICE_PENDING" | null;
+            notesPublic?: boolean;
+        };
+        LegacyOrderLine: {
+            id: string;
+            orderId: string;
+            materialId: string;
+            presentationId: string | null;
+            /** @description Decimal serializado como texto, nunca float. */
+            quantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            receivedQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            unitPrice: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            baseQuantity: string;
+        };
+        PreviousOrderLineDetail: {
+            id: string;
+            orderId: string;
+            materialId: string;
+            presentationId: string | null;
+            /** @description Decimal serializado como texto, nunca float. */
+            quantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            receivedQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            unitPrice: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            baseQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            pendingQuantity: string;
+            lineAmount: string | null;
+        };
+        PreviousOrderDetail: {
+            id: string;
+            number: number;
+            supplierId: string;
+            workId: string | null;
+            requestId: string | null;
+            quotationId: string | null;
+            destinationId: string;
+            status: components["schemas"]["PurchaseOrderStatus"];
+            currency: string;
+            taxBasis: components["schemas"]["TaxBasis"];
+            notes: string | null;
+            invoiceNumber: string | null;
+            invoiceLoadedAt: string | null;
+            invoiceLoadedById: string | null;
+            createdById: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            lines: components["schemas"]["PreviousOrderLineDetail"][];
             supplier: {
                 id: string;
                 code: string;
@@ -3953,10 +4059,10 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-            lines: components["schemas"]["PurchaseOrderLine"][];
+            lines: components["schemas"]["LegacyOrderLine"][];
         };
-        /** @description Nueva OC devuelve OrderDetail. Una clave idempotente creada con el contrato anterior conserva LegacyOrderDetail; consultar GET /purchase-orders/{id} para descripciones/importes actuales, sin volver a crear. */
-        OrderWriteResult: components["schemas"]["OrderDetail"] | components["schemas"]["LegacyOrderDetail"];
+        /** @description Una nueva OC devuelve OrderDetail. Las claves idempotentes históricas conservan la respuesta original. Consultar GET /purchase-orders/{id} para ver el detalle vigente. */
+        OrderWriteResult: components["schemas"]["OrderDetail"] | components["schemas"]["PreviousOrderDetail"] | components["schemas"]["LegacyOrderDetail"];
         ChiefOrderLine: {
             id: string;
             materialId: string;
@@ -19672,7 +19778,6 @@ export interface operations {
                  *         {
                  *           "materialId": "ejemplo",
                  *           "quantity": "1",
-                 *           "unitPrice": "1",
                  *           "baseQuantity": "1"
                  *         }
                  *       ]
@@ -19934,7 +20039,7 @@ export interface operations {
                 "application/json": {
                     notesPublic?: boolean;
                     notes?: string;
-                    lines?: components["schemas"]["CommercialLineInput"][];
+                    lines?: components["schemas"]["OrderLineInput"][];
                 };
             };
         };
@@ -20834,6 +20939,144 @@ export interface operations {
                     /** @enum {string} */
                     status: "ISSUED" | "CANCELLED";
                 };
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OrderDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put__purchase_orders_id_prices: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "lines": [
+                 *         {
+                 *           "orderLineId": "ejemplo",
+                 *           "unitPrice": "1"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": components["schemas"]["OrderPricesInput"];
             };
         };
         responses: {

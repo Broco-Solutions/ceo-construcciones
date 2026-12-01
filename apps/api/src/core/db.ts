@@ -14,6 +14,7 @@ type Capabilities = {
   coverage: boolean;
   activities: boolean;
   referenceCosts: boolean;
+  orderPrices: boolean;
 };
 let capabilities: Capabilities | undefined,
   capabilityPromise: Promise<Capabilities> | undefined,
@@ -32,7 +33,8 @@ export async function schemaCapabilities(
     (to_regclass('public."ReceptionDelegation"') IS NOT NULL AND to_regclass('public."OrderInvoiceInfo"') IS NOT NULL) AS receptions,
     (to_regclass('public."ReceiptCoverage"') IS NOT NULL AND to_regclass('public."OrderAmountPolicy"') IS NOT NULL) AS coverage,
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='ApuItem' AND column_name='directCost') AS activities,
-    (to_regclass('public."LaborResource"') IS NOT NULL AND to_regclass('public."LaborRate"') IS NOT NULL AND to_regclass('public."ActivityCosting"') IS NOT NULL AND to_regclass('public."CatalogOrigin"') IS NOT NULL AND to_regclass('public."CatalogLoadRun"') IS NOT NULL) AS "referenceCosts"`
+    (to_regclass('public."LaborResource"') IS NOT NULL AND to_regclass('public."LaborRate"') IS NOT NULL AND to_regclass('public."ActivityCosting"') IS NOT NULL AND to_regclass('public."CatalogOrigin"') IS NOT NULL AND to_regclass('public."CatalogLoadRun"') IS NOT NULL) AS "referenceCosts",
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='PurchaseOrderLine' AND column_name='confirmedUnitPrice') AS "orderPrices"`
     .then((rows) => {
       capabilities = rows[0];
       lastProbe = Date.now();
@@ -58,7 +60,7 @@ const modelMap = new Map(Prisma.dmmf.datamodel.models.map((m) => [m.name, m]));
 export function compatibleProjection(
   model: string,
   input: Record<string, unknown>,
-  cap: Pick<Capabilities, "clients" | "activities"> = {
+  cap: Pick<Capabilities, "clients" | "activities"> & { orderPrices?: boolean } = {
     clients: false,
     activities: false,
   },
@@ -97,16 +99,20 @@ export function compatibleProjection(
     args.select = projection;
     delete args.include;
   }
-  if (model === "ApuItem" && !cap.activities) {
+  const excluded =
+    model === "ApuItem" && !cap.activities ? ["directCost"] :
+    model === "PurchaseOrderLine" && !cap.orderPrices ? ["priceEstimated", "confirmedUnitPrice"] :
+    [];
+  if (excluded.length) {
     const selected = args.select as Record<string, unknown> | undefined,
       included = args.include as Record<string, unknown> | undefined;
     const fields = definition!.fields
-      .filter((f) => f.kind !== "object" && f.name !== "directCost")
+      .filter((f) => f.kind !== "object" && !excluded.includes(f.name))
       .map((f) => [f.name, true]);
     const projection = selected
       ? { ...selected }
       : { ...Object.fromEntries(fields), ...included };
-    delete projection.directCost;
+    for (const field of excluded) delete projection[field];
     args.select = projection;
     delete args.include;
   }
@@ -129,7 +135,7 @@ const extended = rawDb.$extends({
       $allOperations: async ({ model, operation, args, query }) => {
         const cap = await schemaCapabilities();
         return query(
-          (!cap.clients || !cap.activities) &&
+          (!cap.clients || !cap.activities || !cap.orderPrices) &&
             projectionOperations.has(operation)
             ? (compatibleProjection(
                 model,
