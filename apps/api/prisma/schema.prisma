@@ -196,6 +196,30 @@ model Location {
   outgoing             StockMovement[]       @relation("MovementSource")
   incoming             StockMovement[]       @relation("MovementDestination")
   receptionDelegations ReceptionDelegation[]
+  tools                ToolAsset[]
+}
+
+enum ToolCondition {
+  BUENA
+  MALA
+}
+
+model ToolAsset {
+  id           String        @id @default(cuid())
+  code         String        @unique
+  name         String
+  brandModel   String?
+  serialNumber String?
+  locationId   String
+  location     Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  custodian    String?
+  condition    ToolCondition
+  notes        String?
+  version      Int           @default(1)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([locationId])
 }
 
 model ReceptionDelegation {

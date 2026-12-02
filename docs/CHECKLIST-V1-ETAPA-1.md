@@ -298,3 +298,7 @@ Los puntos V1 verificados se conservan. Los niveles 5 y 6 pueden prepararse en p
 **Orden de trabajo:** primero V1 (accesos → perfiles → cálculos y PDFs → compras/stock → reportes → prueba integral → corrección de bloqueantes); después completar datos reales, respaldo, transición, piloto, capacitación y aceptación de E1. Solicitar con anticipación exportaciones, obra piloto y evidencia de respaldos para evitar esperas.
 
 **Regla final:** comprobar antes de programar; priorizar simplicidad funcional y trazabilidad. Este checklist sigue los objetivos, **no declara por sí solo que un entorno, función o contrato esté aprobado**.
+
+### Ampliación funcional posterior al PRD
+
+- [ ] **ID 06 · Control individual de herramientas.** Estado: implementación local, aceptación operativa pendiente | Responsable: Codex (verificación técnica), CEO (aceptación) | Fecha: 2026-12-01. Registro fuera de los 79 objetivos originales. Evidencia en [estado del proyecto](ESTADO-PROYECTO.md) y [pruebas manuales](PRUEBAS-MANUALES-ETAPA-1.md#id-06--control-individual-de-herramientas).

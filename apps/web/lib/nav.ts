@@ -20,6 +20,7 @@ import {
   Bell,
   Settings,
   Tags,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { Perm } from './permissions';
@@ -136,6 +137,7 @@ export const NAV: NavGroup[] = [
       },
       { href: '/stock/reservas', label: 'Reservas', icon: ClipboardList },
       { href: '/stock/alertas', label: 'Alertas de mínimos', icon: Bell },
+      { href: '/herramientas', label: 'Herramientas', icon: Wrench, perm: 'readTools' },
     ],
   },
   {

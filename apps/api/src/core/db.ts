@@ -15,6 +15,7 @@ type Capabilities = {
   activities: boolean;
   referenceCosts: boolean;
   orderPrices: boolean;
+  toolAssets: boolean;
 };
 let capabilities: Capabilities | undefined,
   capabilityPromise: Promise<Capabilities> | undefined,
@@ -34,7 +35,8 @@ export async function schemaCapabilities(
     (to_regclass('public."ReceiptCoverage"') IS NOT NULL AND to_regclass('public."OrderAmountPolicy"') IS NOT NULL) AS coverage,
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='ApuItem' AND column_name='directCost') AS activities,
     (to_regclass('public."LaborResource"') IS NOT NULL AND to_regclass('public."LaborRate"') IS NOT NULL AND to_regclass('public."ActivityCosting"') IS NOT NULL AND to_regclass('public."CatalogOrigin"') IS NOT NULL AND to_regclass('public."CatalogLoadRun"') IS NOT NULL) AS "referenceCosts",
-    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='PurchaseOrderLine' AND column_name='confirmedUnitPrice') AS "orderPrices"`
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='PurchaseOrderLine' AND column_name='confirmedUnitPrice') AS "orderPrices",
+    to_regclass('public."ToolAsset"') IS NOT NULL AS "toolAssets"`
     .then((rows) => {
       capabilities = rows[0];
       lastProbe = Date.now();

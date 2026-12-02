@@ -169,6 +169,20 @@ Con una OC sintética emitida y una obra asignada al Jefe, repetir a 390 y 360 p
 4. Reabrir desde **Con recepción parcial** y tocar **Recibir todo lo pendiente**. Confirmar con un nuevo remito y comprobar el estado **Recibida**, ambas entregas en el historial y la ausencia de movimientos de consumo. Verificar que los controles se puedan tocar con la navegación móvil visible.
 5. Repetir con Gerencia y Compras en sus destinos autorizados. Registrar el resultado del piloto con el responsable de CEO.
 
+## ID 06 · Control individual de herramientas
+
+Ampliación funcional posterior al PRD original, pendiente de aceptación operativa de CEO. Usar PostgreSQL local aislado y datos sintéticos.
+
+1. Con Gerencia o Compras, abrir **Inventario → Herramientas** y registrar dos herramientas con el mismo nombre. Elegir el galpón como ubicación inicial. Comprobar los códigos `HER` distintos. Número de serie, marca o modelo, responsable y observaciones son opcionales.
+2. Abrir una ficha y **Entregar** la herramienta en una obra asignada al Jefe, con «Juan Pérez» como responsable. Desde esa ficha, **Trasladar** a otra obra y verificar que el responsable se conserva si se deja el valor sugerido. **Devolver** al galpón con responsable vacío y verificar «Sin asignar».
+3. Usar **Cambiar condición** para registrar «Mala» y agregar una observación. Confirmar que la ubicación se conserva. Revisar en el historial los estados anterior y nuevo, la operación, el actor, la fecha y hora y la observación. En el listado, filtrar por ubicación y condición y buscar por nombre o código.
+4. Abrir la misma ficha en dos sesiones con gestión. Registrar un cambio en una y luego intentar registrar otro desde la ficha anterior. La segunda muestra el aviso y permite actualizar la ficha. Comprobar que sólo se agregó el movimiento confirmado.
+5. Probar con el Jefe de Obra una herramienta en su obra asignada y otra en obra ajena. Verificar ficha e historial en la propia, ausencia de acciones de escritura y rechazo por URL directa de la ajena. Repetir el acceso a la sección con Cómputo y Administración restringida y confirmar el acceso restringido.
+6. Repetir alta, movimientos y filtros a 390 y 360 px. Comparar el stock y los movimientos de materiales antes y después. Con una OC sintética, comprobar que Jefe de Obra sigue pudiendo registrar una recepción parcial en su obra.
+7. En una base local que tenga sólo las 11 migraciones previas a ID 04, comprobar `503 FEATURE_NOT_ENABLED` para herramientas y ausencia de alta en la pantalla. Probar la recepción con una OC de precio explícito y confirmar que las funciones de precio pendiente conservan su rechazo controlado.
+
+La migración aditiva de herramientas es `20261201000100_tool_assets`. La habilitación en Railway requiere revisión, autorización y respaldo recuperable verificado. El `migrate deploy` del árbol con ID 06 incluiría también la migración anterior de ID 04 si sigue pendiente. El procedimiento de ID 04 se refiere a su propio candidato y su habilitación sigue pendiente.
+
 ## Importaciones Excel y CSV (5.5)
 
 1. Ingresar como Gerencia a **Administración → Importaciones**. Leer **¿Cómo preparar tu archivo Excel?**, que explica cómo usar **Datos** y **Contexto**, conservar los encabezados y pegar como valores. Verificar que la guía y **Orden recomendado de carga** sigan visibles al elegir Clientes, Obras históricas, Proveedores, Materiales, Precios, OC abiertas o Stock inicial.

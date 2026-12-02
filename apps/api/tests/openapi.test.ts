@@ -105,6 +105,10 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/reports/purchases/export": ["get"],
       "/locations": ["get", "post"],
       "/locations/{id}": ["get", "patch"],
+      "/tools": ["get", "post"],
+      "/tools/{id}": ["get"],
+      "/tools/{id}/movements": ["post"],
+      "/tools/{id}/history": ["get"],
       "/units": ["get", "post"],
       "/units/{id}": ["get", "patch"],
       "/categories": ["get", "post"],
@@ -259,6 +263,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/reservations",
       "/movements",
       "/imports/initial-stock/commit",
+      "/tools",
+      "/tools/{id}/movements",
     ])
       expect(disk.paths[route].post.parameters).toContainEqual(
         expect.objectContaining({ name: "Idempotency-Key", required: true }),

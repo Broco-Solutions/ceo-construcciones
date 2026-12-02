@@ -34,6 +34,7 @@ import {
   priceSchema,
 } from "../apps/api/src/modules/catalog";
 import { reserveSchema, moveSchema, stockSituation } from "../apps/api/src/modules/inventory";
+import { toolCreateSchema, toolMovementSchema } from "../apps/api/src/modules/tool-assets";
 import {
   itemSchema,
   computationSchema,
@@ -2477,6 +2478,62 @@ paths["/api/health"].get.responses[503] = {
     },
   },
 };
+const tool = extend("ToolDetail", "ToolAsset", { location: ref("LocationSummary") });
+const toolState = add("ToolState", obj({
+  location: ref("LocationSummary"),
+  custodian: nullable(str),
+  condition: ref("ToolCondition"),
+}));
+const toolHistory = add("ToolHistoryEntry", obj({
+  id,
+  type: { type: "string", enum: ["CREATE", "DELIVERY", "RETURN", "TRANSFER", "CONDITION_CHANGE"] },
+  before: nullable(toolState),
+  after: extend("ToolEventState", "ToolState", { observation: nullable(str) }),
+  actorId: nullable(id),
+  actorName: nullable(str),
+  createdAt: { type: "string", format: "date-time" },
+}));
+const toolReaders = [...buyers, "JEFE_OBRA"];
+const toolAvailability = "Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.";
+operation("/tools", "get", "Listar herramientas", tool, {
+  roles: toolReaders,
+  list: true,
+  queries: [q("search", { type: "string", maxLength: 200 }), q("locationId", id), q("condition", ref("ToolCondition"))],
+  description: `Jefe de Obra sólo consulta herramientas ubicadas en sus obras asignadas. ${toolAvailability}`,
+});
+operation("/tools", "post", "Registrar herramienta individual", tool, {
+  roles: buyers,
+  input: zod("ToolCreateInput", toolCreateSchema),
+  status: 201,
+  idempotent: true,
+  description: `Asigna un código HER único. ${toolAvailability}`,
+});
+operation("/tools/{id}", "get", "Consultar herramienta", tool, {
+  roles: toolReaders,
+  description: `Jefe de Obra recibe 404 si la herramienta está fuera de sus obras asignadas. ${toolAvailability}`,
+});
+operation("/tools/{id}/movements", "post", "Registrar movimiento de herramienta", tool, {
+  roles: buyers,
+  input: zod("ToolMovementInput", toolMovementSchema),
+  status: 201,
+  idempotent: true,
+  example: { type: "DELIVERY", expectedVersion: 1, locationId: "ubicacion-id", custodian: "Juan Pérez" },
+  description: `Enviar la versión actual en expectedVersion. Una versión desactualizada devuelve 409 STALE_TOOL. En un traslado, omitir custodian conserva la asignación y null la limpia. En una devolución, omitirlo limpia la asignación. ${toolAvailability}`,
+});
+operation("/tools/{id}/history", "get", "Consultar historial de herramienta", toolHistory, {
+  roles: toolReaders,
+  list: true,
+  description: `Jefe de Obra puede consultar el historial si la ubicación actual pertenece a una obra asignada. ${toolAvailability}`,
+});
+for (const [path, methods] of Object.entries(paths)) {
+  if (!path.startsWith("/tools")) continue;
+  for (const operation of Object.values(methods) as S[]) {
+    operation.responses[503] = {
+      ...errors[503],
+      description: "El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED).",
+    };
+  }
+}
 function example(schema: S, depth = 0): unknown {
   if (depth > 12) return null;
   if (schema.$ref)

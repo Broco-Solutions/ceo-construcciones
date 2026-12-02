@@ -6,6 +6,7 @@ import { identity } from "./modules/identity";
 import { handlerCatalog } from "./modules/catalog";
 import { handlerBudgets } from "./modules/budgets";
 import { handlerInventory } from "./modules/inventory";
+import { handlerToolAssets } from "./modules/tool-assets";
 import { handlerProcurement } from "./modules/procurement";
 import { handlerExports } from "./modules/exports";
 import { handlerImports } from "./modules/imports";
@@ -83,6 +84,7 @@ export async function dispatch(
         handlerCommercial,
         handlerCatalog,
         handlerBudgets,
+        handlerToolAssets,
         handlerInventoryBatches,
         handlerInventory,
         handlerProcurement,

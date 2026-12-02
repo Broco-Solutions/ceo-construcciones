@@ -22,6 +22,7 @@ const definitions = {
   "labor-resources": ["LaborResource", "code", "name"],
   presentations: ["Presentation", "name"],
   reservations: ["Reservation", "id"],
+  tools: ["ToolAsset", "code", "name"],
 } as const;
 /** Parameterized, extension-free accent matching. IDs are intersected with the
  * caller's authorized predicate BEFORE count/pagination, never in the browser. */
