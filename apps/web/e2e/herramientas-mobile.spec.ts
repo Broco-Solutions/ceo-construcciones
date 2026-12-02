@@ -8,6 +8,8 @@ const warehouse = 'Galpón Demo Central';
 const work = 'Obra Demo Norte';
 const yard = 'Patio Demo';
 
+const movementButton = { name: 'Registrar movimiento', exact: true } as const;
+
 async function fits(page: Page) {
   const { width, scroll } = await page.evaluate(() => ({
     width: window.innerWidth,
@@ -47,46 +49,123 @@ for (const width of [390, 360]) {
     await expect(record).toContainText('Sin asignar');
     await expect(history.getByRole('heading', { name: 'Alta', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Entregar', exact: true }).tap();
-    await chooseOption(dialog.getByLabel('Ubicación de destino'), { label: work });
-    await dialog.getByLabel('Responsable').fill('Juan Pérez');
-    await dialog.getByLabel('Observación').fill('Retiro en obra');
-    await dialog.getByRole('button', { name: 'Registrar movimiento' }).tap();
-    await expect(record).toContainText(work);
-    await expect(record).toContainText('Juan Pérez');
-
-    await page.getByRole('button', { name: 'Trasladar', exact: true }).tap();
-    await chooseOption(dialog.getByLabel('Ubicación de destino'), { label: yard });
-    await expect(dialog.getByLabel('Responsable')).toHaveValue('Juan Pérez');
-    await dialog.getByRole('button', { name: 'Registrar movimiento' }).tap();
-    await expect(record).toContainText(yard);
-
-    await page.getByRole('button', { name: 'Devolver', exact: true }).tap();
-    await chooseOption(dialog.getByLabel('Ubicación de destino'), { label: warehouse });
-    await expect(dialog.getByLabel('Responsable')).toBeEmpty();
-    await dialog.getByRole('button', { name: 'Registrar movimiento' }).tap();
-    await expect(record).toContainText(warehouse);
-    await expect(record).toContainText('Sin asignar');
-
-    await page.getByRole('button', { name: 'Cambiar condición', exact: true }).tap();
-    await dialog.getByLabel('Condición').selectOption('MALA');
-    await dialog.getByLabel('Observación').fill('Mandril dañado');
-    await dialog.getByRole('button', { name: 'Registrar movimiento' }).tap();
-    await expect(record).toContainText('Mala');
-    await expect(record).toContainText(warehouse);
-    for (const event of ['Alta', 'Entrega', 'Traslado', 'Devolución', 'Cambio de condición']) {
-      await expect(history.getByRole('heading', { name: event, exact: true })).toBeVisible();
+    const admin = await apiAs('GERENCIA');
+    const otherWorkCode = `OBR-TR-${uid()}`;
+    const otherWork = `Obra de traslado ${otherWorkCode}`;
+    try {
+      await admin.send('POST', '/works', { code: otherWorkCode, name: otherWork, status: 'ACTIVE' });
+    } finally {
+      await admin.dispose();
     }
-    await expect(history).toContainText('Mandril dañado');
-    await expect(history).toContainText('Retiro en obra');
-    await fits(page);
+
+    const register = record.getByRole('button', movementButton);
+    const confirm = dialog.getByRole('button', movementButton);
+    const location = dialog.getByLabel('Nueva ubicación');
+    const responsible = dialog.getByLabel('Nuevo responsable');
+    const condition = dialog.getByLabel('Nueva condición');
+    const current = dialog.locator('section').filter({ has: page.getByRole('heading', { name: 'Estado actual — De dónde sale' }) });
+    const summary = dialog.locator('section').filter({ has: page.getByRole('heading', { name: 'Movimiento a registrar' }) });
+    await expect(page.getByRole('button', movementButton)).toHaveCount(1);
+    await expect(record.getByRole('button')).toHaveCount(1);
 
     const id = new URL(page.url()).pathname.split('/').at(-1);
+    const movementsPath = `/api/v1/tools/${id}/movements`;
+    const attempts: Schemas['ToolMovementInput'][] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === movementsPath) {
+        attempts.push(request.postDataJSON());
+      }
+    });
+
+    const cases = [
+      { type: 'DELIVERY', label: 'Entrega', location: work, custodian: 'Omar', condition: 'MALA', observation: 'Retiro en obra' },
+      { type: 'DELIVERY', label: 'Entrega', location: work, custodian: 'Juan', condition: 'BUENA' },
+      { type: 'RETURN', label: 'Devolución', location: work, custodian: '', condition: 'BUENA' },
+      { type: 'DELIVERY', label: 'Entrega', location: work, custodian: 'Omar', condition: 'BUENA' },
+      { type: 'TRANSFER', label: 'Traslado', location: otherWork, custodian: 'Omar', condition: 'BUENA' },
+      { type: 'RETURN', label: 'Devolución', location: warehouse, custodian: '', condition: 'BUENA' },
+      { type: 'TRANSFER', label: 'Traslado', location: yard, custodian: '', condition: 'BUENA' },
+      { type: 'CONDITION_CHANGE', label: 'Cambio de condición', location: yard, custodian: '', condition: 'MALA' },
+      { type: 'TRANSFER', label: 'Traslado', location: warehouse, custodian: '', condition: 'BUENA', observation: 'Reparada' },
+    ] as const;
+    let previous: { location: string; custodian: string; condition: 'BUENA' | 'MALA' } =
+      { location: warehouse, custodian: '', condition: 'BUENA' };
+    const conditionText = { BUENA: 'Buena', MALA: 'Mala' };
+    const actor = width === 390 ? 'Compras Demo' : 'Gerencia Demo';
+
+    for (const [index, next] of cases.entries()) {
+      await register.tap();
+      await expect(dialog).toHaveAccessibleName(`Registrar movimiento — ${name}`);
+      await expect(current).toContainText(previous.location);
+      await expect(current).toContainText(previous.custodian || 'Sin asignar');
+      await expect(current).toContainText(conditionText[previous.condition]);
+      await expect(current.locator('input, select, textarea')).toHaveCount(0);
+      await expect(location.locator('option:checked')).toContainText(previous.location);
+      await expect(responsible).toHaveValue(previous.custodian);
+      await expect(condition).toHaveValue(previous.condition);
+      await expect(confirm).toBeDisabled();
+      if (index === 0) {
+        await dialog.getByLabel('Observación').fill('Solo observación');
+        await expect(confirm).toBeDisabled();
+        await expect(dialog.getByText('Modificá al menos un dato para registrar el movimiento.')).toBeVisible();
+      }
+
+      if (next.location !== previous.location) await chooseOption(location, { label: next.location });
+      if (next.custodian !== previous.custodian) await responsible.fill(next.custodian);
+      if (next.condition !== previous.condition) await condition.selectOption(next.condition);
+      if ('observation' in next) await dialog.getByLabel('Observación').fill(next.observation);
+
+      const origin = summary.getByText('Sale de', { exact: true }).locator('..');
+      await expect(origin).toContainText(previous.location);
+      await expect(origin).toContainText(`Responsable actual: ${previous.custodian || 'Sin asignar'}`);
+      const destination = summary.getByText('Pasa a', { exact: true }).locator('..');
+      await expect(destination).toContainText(next.location);
+      await expect(destination).toContainText(`Nuevo responsable: ${next.custodian || 'Sin asignar'}`);
+      await expect(summary).toContainText(`Condición: ${conditionText[previous.condition]} → ${conditionText[next.condition]}`);
+      await fits(page);
+      expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+        await dialog.evaluate((element) => element.clientWidth),
+      );
+
+      await expect(confirm).toBeEnabled();
+      if (index === 1) {
+        await dialog.locator('form').evaluate((form: HTMLFormElement) => {
+          form.requestSubmit();
+          form.requestSubmit();
+        });
+      } else {
+        await confirm.tap();
+      }
+      await expect(dialog).toBeHidden();
+      await expect(record).toContainText(next.location);
+      await expect(record).toContainText(next.custodian || 'Sin asignar');
+      await expect(record).toContainText(conditionText[next.condition]);
+      await expect(history.getByRole('heading', { level: 3 })).toHaveCount(index + 3);
+      const event = history.locator('section').first();
+      await expect(event.getByRole('heading')).toHaveText(next.label);
+      const before = event.getByText('Antes', { exact: true }).locator('..');
+      const after = event.getByText('Después', { exact: true }).locator('..');
+      await expect(before).toContainText(previous.location);
+      await expect(before).toContainText(previous.custodian || 'Sin asignar');
+      await expect(before).toContainText(conditionText[previous.condition]);
+      await expect(after).toContainText(next.location);
+      await expect(after).toContainText(next.custodian || 'Sin asignar');
+      await expect(after).toContainText(conditionText[next.condition]);
+      await expect(event).toContainText(actor);
+      if ('observation' in next) await expect(event).toContainText(next.observation);
+      expect(attempts).toHaveLength(index + 1);
+      expect(attempts[index]).toMatchObject({
+        type: next.type, condition: next.condition, expectedVersion: index + 1,
+      });
+      previous = next;
+    }
+    await fits(page);
+
     await page.goto(path);
     await page.getByLabel('Buscar por nombre o código').fill(name);
-    await page.getByLabel('Condición', { exact: true }).selectOption('BUENA');
-    await expect(page.getByText('Sin herramientas para mostrar')).toBeVisible();
     await page.getByLabel('Condición', { exact: true }).selectOption('MALA');
+    await expect(page.getByText('Sin herramientas para mostrar')).toBeVisible();
+    await page.getByLabel('Condición', { exact: true }).selectOption('BUENA');
     await chooseOption(page.getByLabel('Ubicación', { exact: true }), { label: warehouse });
     await expect(page.locator('main').getByRole('link', { name: new RegExp(name) })).toBeVisible();
     await fits(page);
@@ -94,6 +173,44 @@ for (const width of [390, 360]) {
     await expect(page).toHaveURL(new RegExp(`/herramientas/${id}$`));
   });
 }
+
+test('rechaza el movimiento desde una ficha desactualizada y permite actualizarla', async ({ page }) => {
+  test.skip(legacy);
+  await login(page, 'GERENCIA');
+  const admin = await apiAs('GERENCIA');
+  try {
+    const location = await byCode<Schemas['Location']>(admin, '/locations', 'GAL-01');
+    const tool = await admin.send<Schemas['ToolDetail']>('POST', '/tools', {
+      name: `Herramienta concurrente ${uid()}`, locationId: location.id, custodian: 'Omar', condition: 'BUENA',
+    }, uid());
+    const toolPath = `/tools/${tool.id}`;
+    await page.goto(`${path}/${tool.id}`);
+    await page.getByRole('button', movementButton).tap();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Nuevo responsable').fill('Juan');
+    await admin.send('POST', `${toolPath}/movements`, {
+      type: 'CONDITION_CHANGE', condition: 'MALA', expectedVersion: tool.version,
+    }, uid());
+
+    const rejected = page.waitForResponse((response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1${toolPath}/movements`,
+    );
+    await dialog.getByRole('button', movementButton).tap();
+    const response = await rejected;
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'STALE_TOOL' } });
+    await expect(dialog.getByRole('alert')).toContainText('La ficha cambió');
+    await dialog.getByRole('button', { name: 'Actualizar ficha' }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Cambio de condición', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Entrega', exact: true })).toHaveCount(0);
+    await page.getByRole('button', movementButton).tap();
+    await expect(dialog.getByLabel('Nueva condición')).toHaveValue('MALA');
+    await expect(dialog.getByLabel('Nuevo responsable')).toHaveValue('Omar');
+  } finally {
+    await admin.dispose();
+  }
+});
 
 test.describe('herramientas en escritorio', () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
@@ -127,7 +244,7 @@ test.describe('herramientas en escritorio', () => {
     await row.getByRole('link', { name: tools[0].code }).click();
     await expect(page.getByRole('heading', { name: 'Historial de movimientos' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Alta', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Entregar|Devolver|Trasladar|Cambiar condición/ })).toHaveCount(0);
+    await expect(page.getByRole('button', movementButton)).toHaveCount(0);
     await page.goto(`${path}/${tools[1].id}`);
     await expect(page.locator('main').getByRole('alert')).toContainText(/Herramienta no encontrad/);
     const history = await page.request.get(`/api/v1/tools/${tools[1].id}/history`);

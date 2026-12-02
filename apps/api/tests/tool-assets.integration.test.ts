@@ -108,6 +108,25 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("herramientas individuales 
     expect(await stock()).toEqual(stockBefore);
   });
 
+  it.skipIf(legacy)("permite quitar al responsable en la misma ubicación y rechaza una devolución sin cambios", async () => {
+    const tool = await api.data("tools", "POST", {
+      name: "Taladro a devolver", locationId: workLocationId, custodian: "Omar", condition: "BUENA",
+    });
+    const path = `tools/${tool.id}/movements`;
+    const body = { type: "RETURN", expectedVersion: tool.version, locationId: workLocationId, custodian: null };
+    const returned = await api.data(path, "POST", body);
+    expect(returned).toMatchObject({ locationId: workLocationId, custodian: null, condition: "BUENA", version: 2 });
+    await error(await api.call(path, "POST", { ...body, expectedVersion: returned.version }), 409, "CONFLICT");
+    expect(await api.data(`tools/${tool.id}/history`)).toMatchObject([
+      {
+        type: "RETURN",
+        before: { location: { id: workLocationId }, custodian: "Omar", condition: "BUENA" },
+        after: { location: { id: workLocationId }, custodian: null, condition: "BUENA" },
+      },
+      { type: "CREATE" },
+    ]);
+  });
+
   it.skipIf(legacy)("repite altas y movimientos con la misma clave y rechaza el cambio de intención", async () => {
     const input = { name: "Llave de prueba", locationId: warehouseId, condition: "BUENA" };
     const createKey = randomUUID();

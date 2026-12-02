@@ -3,26 +3,18 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { InvNav, LocationSelect, locLabel } from '@/components/inventario/common';
+import { InvNav, locLabel } from '@/components/inventario/common';
 import { Page } from '@/components/shell';
-import { Button, Card, Empty, ErrorBox, Loading, Modal, PagerBar, Pill, TextArea, TextField } from '@/components/ui';
+import { Button, Card, Empty, ErrorBox, Loading, Modal, PagerBar, Pill, SelectField, TextArea, TextField } from '@/components/ui';
 import { api, type Schemas } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useAll, useApi, useMutation, usePaged } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
-import { ConditionField, conditionLabel } from '../tool-fields';
+import { conditionLabel, conditionOptions } from '../tool-fields';
 
 type Tool = Schemas['ToolDetail'];
 type Entry = Schemas['ToolHistoryEntry'];
 type Movement = Schemas['ToolMovementInput'];
-type Operation = Movement['type'];
-
-const actionLabel: Record<Operation, string> = {
-  DELIVERY: 'Entregar',
-  RETURN: 'Devolver',
-  TRANSFER: 'Trasladar',
-  CONDITION_CHANGE: 'Cambiar condición',
-};
 
 const eventLabel: Record<Entry['type'], string> = {
   CREATE: 'Alta',
@@ -32,45 +24,53 @@ const eventLabel: Record<Entry['type'], string> = {
   CONDITION_CHANGE: 'Cambio de condición',
 };
 
-function StateFields({ state }: { state: Schemas['ToolState'] }) {
+function StateFields({ state, current = false }: { state: Schemas['ToolState']; current?: boolean }) {
+  const suffix = current ? ' actual' : '';
   return (
     <div className="dl">
-      <div><small>Ubicación</small><span>{locLabel(state.location)}</span></div>
-      <div><small>Responsable</small><span>{state.custodian ?? 'Sin asignar'}</span></div>
-      <div><small>Condición</small><Pill tone={state.condition === 'BUENA' ? 'ok' : 'bad'}>{conditionLabel[state.condition]}</Pill></div>
+      <div><small>Ubicación{suffix}</small><span>{locLabel(state.location)}</span></div>
+      <div><small>Responsable{suffix}</small><span>{state.custodian ?? 'Sin asignar'}</span></div>
+      <div><small>Condición{suffix}</small><Pill tone={state.condition === 'BUENA' ? 'ok' : 'bad'}>{conditionLabel[state.condition]}</Pill></div>
     </div>
   );
 }
 
-function MovementForm({ tool, type, onClose, onSaved, onRefresh }: {
+function MovementForm({ tool, onClose, onSaved, onRefresh }: {
   tool: Tool;
-  type: Operation;
   onClose: () => void;
   onSaved: () => void;
   onRefresh: () => void;
 }) {
-  const changesLocation = type !== 'CONDITION_CHANGE';
-  const locations = useAll<Schemas['VisibleLocation']>(changesLocation ? '/locations' : null, { active: true });
-  const [locationId, setLocationId] = useState(type === 'DELIVERY' ? tool.locationId : '');
+  const locations = useAll<Schemas['VisibleLocation']>('/locations', { active: true });
+  const [locationId, setLocationId] = useState(tool.locationId);
+  const [responsible, setResponsible] = useState(tool.custodian ?? '');
   const [condition, setCondition] = useState(tool.condition);
   const move = useMutation((key, input: Movement) =>
     api.post<{ data: Tool }>(`/tools/${tool.id}/movements`, input, { idempotencyKey: key }));
-  const targets = locations.rows.filter((location) => type === 'DELIVERY' || location.id !== tool.locationId);
+  const targets = [tool.location, ...locations.rows.filter((location) => location.id !== tool.locationId)];
+  const destination = targets.find((location) => location.id === locationId);
+  const custodian = responsible.trim() || null;
+  const locationChanged = locationId !== tool.locationId;
+  const custodianChanged = custodian !== tool.custodian;
+  const changed = locationChanged || custodianChanged || condition !== tool.condition;
   const stale = move.error?.code === 'STALE_TOOL';
-  const disabled = stale || (changesLocation
-    ? locations.loading || !!locations.error || !targets.some((location) => location.id === locationId)
-    : tool.condition === condition);
+  const disabled = stale || !changed || !destination;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled) return;
+    if (disabled || move.pending) return;
     const fields = new FormData(event.currentTarget);
-    const custodian = String(fields.get('custodian') ?? '').trim();
     const observation = String(fields.get('observation') ?? '').trim() || undefined;
     const common = { expectedVersion: tool.version, condition, observation };
-    const input: Movement = type === 'CONDITION_CHANGE' ? { ...common, type }
-      : type === 'DELIVERY' ? { ...common, type, locationId, custodian }
-      : { ...common, type, locationId, custodian: custodian || null };
+    let input: Movement;
+    if (!locationChanged && !custodianChanged) {
+      input = { ...common, type: 'CONDITION_CHANGE' };
+    } else if (custodianChanged) {
+      input = custodian === null ? { ...common, type: 'RETURN', locationId, custodian }
+        : { ...common, type: 'DELIVERY', locationId, custodian };
+    } else {
+      input = { ...common, type: 'TRANSFER', locationId, custodian };
+    }
     if (await move.run(input)) onSaved();
   }
 
@@ -79,34 +79,61 @@ function MovementForm({ tool, type, onClose, onSaved, onRefresh }: {
   }
 
   return (
-    <Modal open onClose={close} title={actionLabel[type]} footer={<>
-      <Button variant="sec" disabled={move.pending} onClick={close}>Cancelar</Button>
-      {stale
-        ? <Button onClick={onRefresh}>Actualizar ficha</Button>
-        : <Button form="tool-movement" type="submit" loading={move.pending} disabled={disabled}>Registrar movimiento</Button>}
-    </>}>
-      <form id="tool-movement" className="stack" onSubmit={submit}>
-        {changesLocation && <>
-          <ErrorBox error={locations.error} onRetry={locations.reload} />
-          <LocationSelect label="Ubicación de destino" locations={targets} value={locationId} onChange={setLocationId} required />
-          <TextField label="Responsable" name="custodian" maxLength={200} required={type === 'DELIVERY'}
-            defaultValue={type === 'RETURN' ? '' : tool.custodian ?? ''}
-            hint={type === 'DELIVERY' ? undefined : 'Dejalo vacío para que la herramienta quede sin asignar.'} />
-        </>}
-        <ConditionField value={condition} onChange={setCondition} />
-        <TextArea label="Observación" name="observation" maxLength={1000} rows={2} />
-        <ErrorBox error={move.error} />
-      </form>
-    </Modal>
+    <div style={{ overflowWrap: 'anywhere' }}>
+      <Modal open onClose={close} title={`Registrar movimiento — ${tool.name}`} footer={<>
+        <Button variant="sec" disabled={move.pending} onClick={close}>Cancelar</Button>
+        {stale
+          ? <Button onClick={onRefresh}>Actualizar ficha</Button>
+          : <Button form="tool-movement" type="submit" loading={move.pending} disabled={disabled}>Registrar movimiento</Button>}
+      </>}>
+        <form id="tool-movement" className="stack" onSubmit={submit}>
+          <Card title="Estado actual — De dónde sale">
+            <StateFields state={tool} current />
+          </Card>
+          <Card title="Nuevo estado — A dónde pasa">
+            <div className="stack">
+              <ErrorBox error={locations.error} onRetry={locations.reload} />
+              <SelectField label="Nueva ubicación" value={locationId} onChange={(event) => setLocationId(event.target.value)}
+                options={targets.map((location) => ({ value: location.id, label: locLabel(location) }))} />
+              <TextField label="Nuevo responsable" maxLength={200} value={responsible}
+                onChange={(event) => setResponsible(event.target.value)}
+                hint="Dejalo vacío para que la herramienta quede sin asignar." />
+              <SelectField label="Nueva condición" options={conditionOptions} value={condition}
+                onChange={(event) => setCondition(event.target.value as Tool['condition'])} />
+              <TextArea label="Observación" name="observation" maxLength={1000} rows={2} />
+            </div>
+          </Card>
+          <Card title="Movimiento a registrar">
+            <div className="stack small">
+              <div className="dl">
+                <div>
+                  <strong>Sale de</strong>
+                  <div>Ubicación: {locLabel(tool.location)}</div>
+                  <div>Responsable actual: {tool.custodian ?? 'Sin asignar'}</div>
+                </div>
+                <div>
+                  <strong>Pasa a</strong>
+                  <div>Ubicación: {locLabel(destination)}</div>
+                  <div>Nuevo responsable: {custodian ?? 'Sin asignar'}</div>
+                </div>
+              </div>
+              <div>Condición: {conditionLabel[tool.condition]} → {conditionLabel[condition]}</div>
+            </div>
+          </Card>
+          {!changed && <div className="hint">Modificá al menos un dato para registrar el movimiento.</div>}
+          <ErrorBox error={move.error} />
+        </form>
+      </Modal>
+    </div>
   );
 }
 
 function ToolRecord({ tool, manage, reload }: { tool: Tool; manage: boolean; reload: () => void }) {
-  const [operation, setOperation] = useState<Operation | null>(null);
+  const [movementOpen, setMovementOpen] = useState(false);
   const history = usePaged<Entry>(`/tools/${tool.id}/history`, undefined, 20);
 
   function refresh() {
-    setOperation(null);
+    setMovementOpen(false);
     reload();
   }
 
@@ -122,9 +149,7 @@ function ToolRecord({ tool, manage, reload }: { tool: Tool; manage: boolean; rel
           {tool.notes && <div><small>Observaciones</small><span>{tool.notes}</span></div>}
         </div>
         {manage && <div className="row">
-          {(Object.keys(actionLabel) as Operation[]).map((type) => (
-            <Button key={type} variant="sec" onClick={() => setOperation(type)}>{actionLabel[type]}</Button>
-          ))}
+          <Button variant="sec" onClick={() => setMovementOpen(true)}>Registrar movimiento</Button>
         </div>}
       </div>
     </Card>
@@ -150,7 +175,7 @@ function ToolRecord({ tool, manage, reload }: { tool: Tool; manage: boolean; rel
           <PagerBar pagination={history.pagination} page={history.page} setPage={history.setPage} />
         </>}
     </Card>
-    {operation && <MovementForm tool={tool} type={operation} onClose={() => setOperation(null)} onSaved={refresh} onRefresh={refresh} />}
+    {movementOpen && <MovementForm tool={tool} onClose={() => setMovementOpen(false)} onSaved={refresh} onRefresh={refresh} />}
   </>;
 }
 

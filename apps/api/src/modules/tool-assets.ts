@@ -69,7 +69,7 @@ async function moveTool(tx: Tx, actor: Actor, toolId: string, movement: Movement
   let custodian = current.custodian;
   if (type !== "CONDITION_CHANGE") {
     locationId = movement.locationId;
-    if (locationId === current.locationId && type !== "DELIVERY")
+    if (locationId === current.locationId && type === "TRANSFER")
       conflict("Seleccioná una ubicación distinta de la actual.");
     await locationAccess(actor, locationId, tx);
     custodian = type === "TRANSFER" && movement.custodian === undefined
