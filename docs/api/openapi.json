@@ -18630,6 +18630,187 @@
         ]
       }
     },
+    "/purchase-orders/quantity-check": {
+      "post": {
+        "operationId": "post__purchase_orders_quantity_check",
+        "summary": "Comparar cantidades propuestas con el presupuesto de referencia",
+        "tags": [
+          "purchase-orders"
+        ],
+        "x-roles": [
+          "GERENCIA",
+          "COMPRAS"
+        ],
+        "description": "Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operación completada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderQuantityCheck"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "JSON/entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión requerida/vencida o credenciales inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol, recurso u Origin prohibido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto de negocio, concurrencia o idempotencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validación o integridad fallida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos de acceso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Configuración Origin faltante",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderQuantityCheckInput"
+              },
+              "example": {
+                "workId": "ejemplo",
+                "lines": [
+                  {
+                    "materialId": "ejemplo",
+                    "quantity": "1"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests": {
       "get": {
         "operationId": "get__requests",
@@ -21611,6 +21792,157 @@
           },
           "503": {
             "description": "Configuración Origin faltante",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/exchange-rates/bna": {
+      "get": {
+        "operationId": "get__exchange_rates_bna",
+        "summary": "Consultar la cotización BNA Billetes vendedor",
+        "tags": [
+          "exchange-rates"
+        ],
+        "x-roles": [
+          "GERENCIA",
+          "COMPUTO"
+        ],
+        "description": "Referencia informativa de la fuente oficial. quotedAt es la fecha y hora publicadas por BNA. Si la cotización no está disponible, responde 503 BNA_REFERENCE_UNAVAILABLE.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Operación completada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BnaReference"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "JSON/entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión requerida/vencida o credenciales inválidas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol, recurso u Origin prohibido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto de negocio, concurrencia o idempotencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validación o integridad fallida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos de acceso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "La cotización oficial no está disponible (BNA_REFERENCE_UNAVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -38464,6 +38796,50 @@
         ],
         "additionalProperties": false
       },
+      "OrderQuantityCheckInput": {
+        "type": "object",
+        "properties": {
+          "workId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "excludeOrderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "materialId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "quantity": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9]\\d{0,15})(\\.\\d{1,8})?$"
+                }
+              },
+              "required": [
+                "materialId",
+                "quantity"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "workId",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
       "QuotationInput": {
         "type": "object",
         "properties": {
@@ -49302,6 +49678,166 @@
           "laborMode",
           "labor",
           "materials"
+        ],
+        "additionalProperties": false
+      },
+      "OrderQuantityCheck": {
+        "type": "object",
+        "properties": {
+          "referenceVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "materialDemandIncomplete": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "materialId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "planned": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Decimal serializado como texto, nunca float."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "purchased": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$",
+                  "description": "Decimal serializado como texto, nunca float."
+                },
+                "proposed": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$",
+                  "description": "Decimal serializado como texto, nunca float."
+                },
+                "total": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$",
+                  "description": "Decimal serializado como texto, nunca float."
+                },
+                "excess": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Decimal serializado como texto, nunca float."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "materialId",
+                "code",
+                "name",
+                "unit",
+                "planned",
+                "purchased",
+                "proposed",
+                "total",
+                "excess"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "referenceVersionId",
+          "materialDemandIncomplete",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "BnaReference": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ]
+          },
+          "referenceCurrency": {
+            "type": "string",
+            "enum": [
+              "ARS"
+            ]
+          },
+          "bank": {
+            "type": "string",
+            "enum": [
+              "BNA"
+            ]
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "BILLETES"
+            ]
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "SELL"
+            ]
+          },
+          "rate": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Decimal serializado como texto, nunca float."
+          },
+          "quotedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "https://www.bna.com.ar/Personas"
+            ]
+          }
+        },
+        "required": [
+          "currency",
+          "referenceCurrency",
+          "bank",
+          "market",
+          "operation",
+          "rate",
+          "quotedAt",
+          "source"
         ],
         "additionalProperties": false
       },

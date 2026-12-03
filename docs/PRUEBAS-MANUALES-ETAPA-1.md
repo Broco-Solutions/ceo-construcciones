@@ -183,6 +183,23 @@ Ampliación funcional posterior al PRD original, pendiente de aceptación operat
 
 La migración aditiva de herramientas es `20261201000100_tool_assets`. La habilitación en Railway requiere revisión, autorización y respaldo recuperable verificado. El `migrate deploy` del árbol con ID 06 incluiría también la migración anterior de ID 04 si sigue pendiente. El procedimiento de ID 04 se refiere a su propio candidato y su habilitación sigue pendiente.
 
+## ID 08 · Referencia interna BNA (3.8 y 3.11)
+
+1. En una base local sintética, abrir un presupuesto en ARS como Gerencia o Cómputo. Comparar la tasa y fecha del resumen con la fila Dolar U.S.A, columna Venta, de [Billetes en el Banco Nación](https://www.bna.com.ar/Personas). Usar la fecha publicada, que puede corresponder al último día hábil.
+2. Comprobar el costo y el precio de venta aproximados en USD, con redondeo al centavo. Comparar moneda, recargo e IVA con los valores en ARS y verificar que el PDF conserve sólo los datos del cliente.
+3. Simular una respuesta 503 del endpoint. Confirmar el aviso y guardar, previsualizar y emitir. Verificar que consultar la cotización no agrega revisiones y que las previas conservan su PDF. En un presupuesto en USD, verificar que se omite la sección.
+4. Confirmar que Compras, Jefe de Obra y Administración restringida reciben 403 al solicitar la cotización con sus sesiones.
+
+## ID 09 · Advertencia de cantidades de OC (3.12 y 4.4)
+
+1. Preparar una obra con una revisión de referencia de 100 kg y una OC emitida por 80 kg. Como Compras o Gerencia, revisar una OC nueva de 30 kg. A 390 y 360 px, comprobar previsto 100, comprado anteriormente 80, propuesto 30, total 110 y exceso 10 kg.
+2. Confirmar y emitir. En el detalle, verificar que la OC se cuenta una sola vez y que se mantiene el precio pendiente cuando se dejó vacío. Anularla y comprobar que desaparece el aviso del detalle. Revisar que el PDF de proveedor conserva su presentación.
+3. Comparar con 20 kg propuestos y verificar que el total de 100 kg queda dentro de lo previsto. Repetir con una recepción parcial y otra completa de la OC previa, un borrador ajeno y una OC anulada. La comparación cuenta la cantidad ordenada una vez por cada OC vigente.
+4. Probar una obra sin referencia, un material sin previsto en una referencia completa, una referencia con composiciones incompletas y una compra general. Cambiar la referencia y volver a consultar. Simular un fallo de la comparación y confirmar que el alta y la emisión siguen disponibles.
+5. Como Jefe de Obra, abrir una OC accesible de una obra asignada y comprobar la ausencia del control de cantidades y de importes. La consulta de comparación debe devolver 403 para ese perfil, Cómputo y Administración restringida.
+
+La aceptación operativa de los ID 08 y 09 corresponde a CEO.
+
 ## Importaciones Excel y CSV (5.5)
 
 1. Ingresar como Gerencia a **Administración → Importaciones**. Leer **¿Cómo preparar tu archivo Excel?**, que explica cómo usar **Datos** y **Contexto**, conservar los encabezados y pegar como valores. Verificar que la guía y **Orden recomendado de carga** sigan visibles al elegir Clientes, Obras históricas, Proveedores, Materiales, Precios, OC abiertas o Stock inicial.

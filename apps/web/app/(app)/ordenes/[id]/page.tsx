@@ -10,6 +10,7 @@ import { useApi, useMutation } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
 import { formatDateTime, formatMoney, formatQty, parseDecimalInput } from '@/lib/format';
 import { AmountWarning, HistoryTimeline, LOCATION_KIND, LookupGate, ORDER_STATUS, OrderTotal, OrderUnitPrice, StatusPill, TAX_BASIS, useLookups, type OrderDetail, type VisibleOrder } from '@/components/compras/common';
+import { QuantityWarning } from '@/components/compras/QuantityWarning';
 import { CommercialLines, lineFrom, toCommercial, type LineDraft } from '@/components/compras/CommercialLines';
 import { ReceiptForm, ReceiptHistory, canReceive } from '@/components/compras/Receipts';
 
@@ -177,6 +178,19 @@ function Detalle() {
             </div>
           )}
         </Card>
+
+        {manage && ord.workId && ord.status !== 'CANCELLED' && ord.lines.length > 0 && (
+          <QuantityWarning key={full?.updatedAt} showClear input={{
+            workId: ord.workId,
+            excludeOrderId: ord.id,
+            lines: ord.lines.map(({ materialId, quantity }) => ({
+              materialId,
+              // Prisma serializa las cantidades pequeñas de la OC en notación científica.
+              quantity: quantity.replace(/^(\d)(?:\.(\d+))?e-([78])$/i, (_, digit, fraction = '', exponent) =>
+                `0.${'0'.repeat(exponent === '7' ? 6 : 7)}${digit}${fraction}`),
+            })),
+          }} />
+        )}
 
         {receiving && canReceive(ord) && <ReceiptForm order={ord} lk={lk} onDone={() => { setReceiving(false); refresh(); }} />}
         <ReceiptHistory key={`r${tick}`} order={ord} lk={lk} />

@@ -10,6 +10,7 @@ import { useApi, useMutation } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
 import { formatMoney, formatQty } from '@/lib/format';
 import { ExistingOrdersWarning, LOCATION_KIND, LookupGate, TAX_BASIS, useExistingOrders, useLookups, type RequestDetail, type TaxBasis } from '@/components/compras/common';
+import { QuantityWarning } from '@/components/compras/QuantityWarning';
 import { CommercialLines, emptyLine, lineFrom, toCommercial, type LineDraft } from '@/components/compras/CommercialLines';
 
 function NuevaOC() {
@@ -161,6 +162,9 @@ function NuevaOC() {
           onConfirm={submit}
         >
           Se creará una OC en <b>borrador</b> para {lk.supplierName(supplierId)} con {v.out.length} renglones ({currency}, {TAX_BASIS[taxBasis]}), destino {lk.locationName(destinationId)}. Podrás revisarla antes de emitirla.
+          {confirm && workId && (
+            <QuantityWarning input={{ workId, lines: v.out.map(({ materialId, quantity }) => ({ materialId, quantity })) }} />
+          )}
           {existing.rows.length > 0 && (
             <div className="small" style={{ color: 'var(--warn)', marginTop: 8 }} data-testid="oc-duplicate-confirm-note">
               Atención: ya hay {existing.rows.length} OC no anulada{existing.rows.length === 1 ? '' : 's'} para este {quotationId ? 'pedido/cotización' : 'pedido'} ({existing.rows.map((o) => `OC-${o.number}`).join(', ')}).

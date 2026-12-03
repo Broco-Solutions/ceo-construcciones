@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareDecimal, formatDecimal, formatMoney, parseDecimalInput, pricePerBaseUnit } from '@/lib/format';
+import { compareDecimal, divideMoney, formatDecimal, formatMoney, parseDecimalInput, pricePerBaseUnit } from '@/lib/format';
 
 describe('formatDecimal (sin pérdida de precisión)', () => {
   it('formatea con separadores argentinos sin pasar por Number', () => {
@@ -48,5 +48,18 @@ describe('compareDecimal', () => {
     expect(compareDecimal('10.5', '9.99999999')).toBe(1);
     expect(compareDecimal('0.10', '0.1')).toBe(0);
     expect(compareDecimal('-1', '0')).toBe(-1);
+  });
+});
+
+describe('divideMoney', () => {
+  it.each([
+    ['16400000', '1640.00', '10000.00'],
+    ['12345678901234567890.12', '0.01', '1234567890123456789012.00'],
+    ['1.005', '1', '1.01'],
+    ['-1.005', '1', '-1.01'],
+    ['0.00499', '1', '0.00'],
+    ['1', '3.25', '0.31'],
+  ])('convierte %s a una tasa de %s', (amount, rate, expected) => {
+    expect(divideMoney(amount, rate)).toBe(expected);
   });
 });

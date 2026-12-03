@@ -1492,6 +1492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-orders/quantity-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Comparar cantidades propuestas con el presupuesto de referencia
+         * @description Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.
+         */
+        post: operations["post__purchase_orders_quantity_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests": {
         parameters: {
             query?: never;
@@ -1742,6 +1762,26 @@ export interface paths {
          * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
          */
         post: operations["post__quotations_id_select"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/exchange-rates/bna": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar la cotización BNA Billetes vendedor
+         * @description Referencia informativa de la fuente oficial. quotedAt es la fecha y hora publicadas por BNA. Si la cotización no está disponible, responde 503 BNA_REFERENCE_UNAVAILABLE.
+         */
+        get: operations["get__exchange_rates_bna"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3653,6 +3693,14 @@ export interface components {
             lines: {
                 orderLineId: string;
                 unitPrice: string;
+            }[];
+        };
+        OrderQuantityCheckInput: {
+            workId: string;
+            excludeOrderId?: string;
+            lines: {
+                materialId: string;
+                quantity: string;
             }[];
         };
         QuotationInput: {
@@ -5756,6 +5804,42 @@ export interface components {
                 detail: string;
                 evidence: string;
             };
+        };
+        OrderQuantityCheck: {
+            referenceVersionId: string | null;
+            materialDemandIncomplete: boolean;
+            warnings: {
+                materialId: string;
+                code: string;
+                name: string;
+                unit: string;
+                planned: string | null;
+                /** @description Decimal serializado como texto, nunca float. */
+                purchased: string;
+                /** @description Decimal serializado como texto, nunca float. */
+                proposed: string;
+                /** @description Decimal serializado como texto, nunca float. */
+                total: string;
+                excess: string | null;
+            }[];
+        };
+        BnaReference: {
+            /** @enum {string} */
+            currency: "USD";
+            /** @enum {string} */
+            referenceCurrency: "ARS";
+            /** @enum {string} */
+            bank: "BNA";
+            /** @enum {string} */
+            market: "BILLETES";
+            /** @enum {string} */
+            operation: "SELL";
+            /** @description Decimal serializado como texto, nunca float. */
+            rate: string;
+            /** Format: date-time */
+            quotedAt: string;
+            /** @enum {string} */
+            source: "https://www.bna.com.ar/Personas";
         };
         SelectionSnapshot: {
             token: string;
@@ -19026,6 +19110,143 @@ export interface operations {
             };
         };
     };
+    post__purchase_orders_quantity_check: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "workId": "ejemplo",
+                 *       "lines": [
+                 *         {
+                 *           "materialId": "ejemplo",
+                 *           "quantity": "1"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": components["schemas"]["OrderQuantityCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OrderQuantityCheck"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get__requests: {
         parameters: {
             query?: {
@@ -21094,6 +21315,127 @@ export interface operations {
                 };
             };
             /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get__exchange_rates_bna: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BnaReference"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description La cotización oficial no está disponible (BNA_REFERENCE_UNAVAILABLE). */
             503: {
                 headers: {
                     [name: string]: unknown;

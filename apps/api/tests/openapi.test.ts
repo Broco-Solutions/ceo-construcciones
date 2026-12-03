@@ -64,6 +64,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/auth/login": ["post"],
       "/auth/logout": ["post"],
       "/auth/me": ["get"],
+      "/exchange-rates/bna": ["get"],
+      "/purchase-orders/quantity-check": ["post"],
       "/users": ["get", "post"],
       "/users/{id}": ["patch"],
       "/users/{id}/assignments": ["get", "put"],
@@ -193,6 +195,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
     expect(Object.keys(disk.paths).sort()).toEqual(
       Object.keys(expected).sort(),
     );
+    expect(disk.paths["/exchange-rates/bna"].get["x-roles"]).toEqual(["GERENCIA", "COMPUTO"]);
+    expect(disk.paths["/purchase-orders/quantity-check"].post["x-roles"]).toEqual(["GERENCIA", "COMPRAS"]);
     const operationIds = new Set<string>();
     for (const [route, methods] of Object.entries(expected)) {
       expect(Object.keys(disk.paths[route]).sort()).toEqual(methods.sort());

@@ -19,6 +19,7 @@ import {
   text,
   decimal,
   money,
+  nonnegative,
   currency,
   taxBasis,
   D,
@@ -35,7 +36,7 @@ import {
 } from "./shared";
 import { idempotent, addPhysical } from "./inventory";
 import { receptionAccess } from "./reception-access";
-import { netNeedsInTransaction } from "./net-needs";
+import { materialDemandReference, netNeedsInTransaction } from "./net-needs";
 export const requestSchema = z
   .object({
     workId: id,
@@ -90,6 +91,83 @@ export const orderSchema = z
     lines: z.array(orderLineSchema).min(1).max(500),
   })
   .strict();
+export const orderQuantityCheckSchema = z.object({
+  workId: id,
+  excludeOrderId: id.optional(),
+  lines: z.array(z.object({
+    materialId: id,
+    quantity: nonnegative.refine((value) => /[1-9]/.test(value), "La cantidad debe ser positiva"),
+  }).strict()).min(1).max(500),
+}).strict();
+
+async function checkOrderQuantities(actor: Actor, input: z.infer<typeof orderQuantityCheckSchema>) {
+  const { workId, excludeOrderId, lines } = input;
+  const Quantity = Prisma.Decimal.clone({ precision: 50 });
+  return db.$transaction(async (tx) => {
+    await requireWork(actor, workId, tx);
+    if (excludeOrderId) {
+      found(await tx.purchaseOrder.findFirst({
+        where: { id: excludeOrderId, workId },
+        select: { id: true },
+      }));
+    }
+
+    const { reference, materialDemandIncomplete } = await materialDemandReference(tx, workId);
+    const result = { referenceVersionId: reference?.id ?? null, materialDemandIncomplete };
+    if (!reference) return { ...result, warnings: [] };
+
+    const proposed = new Map<string, Prisma.Decimal>();
+    for (const { materialId, quantity } of lines) {
+      proposed.set(materialId, (proposed.get(materialId) ?? new Quantity(0)).plus(quantity));
+    }
+    const materialIds = [...proposed.keys()];
+    const [materials, planned, purchased] = await Promise.all([
+      tx.material.findMany({
+        where: { id: { in: materialIds } },
+        select: { id: true, code: true, name: true, unit: { select: { code: true, symbol: true } } },
+      }),
+      tx.budgetMaterial.groupBy({
+        by: ["materialId"],
+        where: { versionId: reference.id, materialId: { in: materialIds } },
+        _sum: { quantity: true },
+      }),
+      tx.purchaseOrderLine.groupBy({
+        by: ["materialId"],
+        where: {
+          materialId: { in: materialIds },
+          orderId: excludeOrderId ? { not: excludeOrderId } : undefined,
+          order: { workId, status: { in: ["ISSUED", "PARTIALLY_RECEIVED", "RECEIVED"] } },
+        },
+        _sum: { quantity: true },
+      }),
+    ]);
+    if (materials.length !== materialIds.length)
+      throw new ApiError(404, "NOT_FOUND", "Material no encontrado.");
+
+    const plannedByMaterial = new Map(planned.map((row) => [row.materialId, row._sum.quantity]));
+    const purchasedByMaterial = new Map(purchased.map((row) => [row.materialId, row._sum.quantity]));
+    const warnings = materials.flatMap((material) => {
+      const expected = plannedByMaterial.get(material.id);
+      const previous = new Quantity(purchasedByMaterial.get(material.id) ?? 0);
+      const current = proposed.get(material.id)!;
+      const total = previous.plus(current);
+      if (expected ? total.lte(expected) : materialDemandIncomplete) return [];
+      return [{
+        materialId: material.id,
+        code: material.code,
+        name: material.name,
+        unit: material.unit.symbol ?? material.unit.code,
+        planned: expected?.toFixed() ?? null,
+        purchased: previous.toFixed(),
+        proposed: current.toFixed(),
+        total: total.toFixed(),
+        excess: expected ? total.minus(expected).toFixed() : null,
+      }];
+    });
+    return { ...result, warnings };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
 export const orderPricesSchema = z.object({
   lines: z.array(z.object({ orderLineId: id, unitPrice: money }).strict()).min(1).max(500),
 }).strict();
@@ -678,6 +756,10 @@ export async function handlerProcurement(
     }
   }
   if (resource === "purchase-orders") {
+    if (method === "POST" && key === "quantity-check" && s.length === 2) {
+      requireRoles(actor, "GERENCIA", "COMPRAS");
+      return ok(await checkOrderQuantities(actor, await parse(request, orderQuantityCheckSchema)));
+    }
     if (method === "GET" && key && action === "history" && s.length === 3) {
       requireRoles(actor, "GERENCIA", "COMPRAS", "COMPUTO");
       await orderAccess(actor, key);

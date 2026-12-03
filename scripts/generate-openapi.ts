@@ -50,6 +50,7 @@ import {
   orderSchema,
   orderLineSchema,
   orderPricesSchema,
+  orderQuantityCheckSchema,
   receiptSchema,
 } from "../apps/api/src/modules/procurement";
 import { schemas as importSchemas } from "../apps/api/src/modules/imports";
@@ -252,6 +253,7 @@ for (const [name, schema] of Object.entries({
   CommercialLineInput: commercialLine,
   OrderLineInput: orderLineSchema,
   OrderPricesInput: orderPricesSchema,
+  OrderQuantityCheckInput: orderQuantityCheckSchema,
   QuotationInput: quotationSchema,
   OrderInput: orderSchema,
   ReceiptInput: receiptSchema,
@@ -1870,6 +1872,31 @@ operation(
   ref("VersionMaterials"),
 );
 
+operation(
+  "/purchase-orders/quantity-check",
+  "post",
+  "Comparar cantidades propuestas con el presupuesto de referencia",
+  add("OrderQuantityCheck", obj({
+    referenceVersionId: nullable(id),
+    materialDemandIncomplete: bool,
+    warnings: arr(obj({
+      materialId: id,
+      code: str,
+      name: str,
+      unit: str,
+      planned: nullable(dec),
+      purchased: dec,
+      proposed: dec,
+      total: dec,
+      excess: nullable(dec),
+    })),
+  })),
+  {
+    roles: buyers,
+    input: ref("OrderQuantityCheckInput"),
+    description: "Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.",
+  },
+);
 for (const [resource, detail, input, writeRoles, queries] of [
   [
     "requests",
@@ -1996,6 +2023,30 @@ operation(
   ref("Quotation"),
   { roles: buyers },
 );
+const literal = (value: string): S => ({ type: "string", enum: [value] });
+operation(
+  "/exchange-rates/bna",
+  "get",
+  "Consultar la cotización BNA Billetes vendedor",
+  add("BnaReference", obj({
+    currency: literal("USD"),
+    referenceCurrency: literal("ARS"),
+    bank: literal("BNA"),
+    market: literal("BILLETES"),
+    operation: literal("SELL"),
+    rate: dec,
+    quotedAt: { type: "string", format: "date-time" },
+    source: literal("https://www.bna.com.ar/Personas"),
+  })),
+  {
+    roles: writers,
+    description: "Referencia informativa de la fuente oficial. quotedAt es la fecha y hora publicadas por BNA. Si la cotización no está disponible, responde 503 BNA_REFERENCE_UNAVAILABLE.",
+  },
+);
+paths["/exchange-rates/bna"].get.responses[503] = {
+  ...errors[503],
+  description: "La cotización oficial no está disponible (BNA_REFERENCE_UNAVAILABLE).",
+};
 operation(
   "/purchase-orders/{id}",
   "patch",

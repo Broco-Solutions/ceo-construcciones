@@ -19,6 +19,7 @@ import { handlerCostReferences } from "./modules/cost-references";
 import { handlerBudgetCostUpdates } from "./modules/budget-cost-updates";
 import { handlerNetNeeds } from "./modules/net-needs";
 import { handlerManagementReports } from "./modules/management-reports";
+import { handlerBnaReference } from "./modules/bna-reference";
 import { schemaCapabilities } from "./core/db";
 
 export async function dispatch(
@@ -79,6 +80,7 @@ export async function dispatch(
         handlerOrderAdministration,
         handlerReceiptDesk,
         handlerReferencePrices,
+        handlerBnaReference,
         handlerNetNeeds,
         handlerManagementReports,
         handlerCommercial,
