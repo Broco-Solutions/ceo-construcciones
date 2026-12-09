@@ -196,6 +196,14 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       Object.keys(expected).sort(),
     );
     expect(disk.paths["/exchange-rates/bna"].get["x-roles"]).toEqual(["GERENCIA", "COMPUTO"]);
+    const bnaReference = disk.components.schemas.BnaReference.properties;
+    expect(bnaReference.source.enum).toEqual([
+      "https://www.bna.com.ar/Personas",
+      "https://dolarapi.com/v1/ambito/dolares/bna",
+    ]);
+    expect(bnaReference.market.enum).toEqual(["BILLETES"]);
+    expect(bnaReference.quotedAt.description).toMatch(/BNA.*actualización informadas por DolarApi/);
+    expect(disk.paths["/exchange-rates/bna"].get.responses[503].description).toContain("Ninguna de las dos fuentes");
     expect(disk.paths["/purchase-orders/quantity-check"].post["x-roles"]).toEqual(["GERENCIA", "COMPRAS"]);
     const operationIds = new Set<string>();
     for (const [route, methods] of Object.entries(expected)) {

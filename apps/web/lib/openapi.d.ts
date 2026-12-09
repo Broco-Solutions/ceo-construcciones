@@ -1777,7 +1777,7 @@ export interface paths {
         };
         /**
          * Consultar la cotización BNA Billetes vendedor
-         * @description Referencia informativa de la fuente oficial. quotedAt es la fecha y hora publicadas por BNA. Si la cotización no está disponible, responde 503 BNA_REFERENCE_UNAVAILABLE.
+         * @description Referencia informativa. Se consulta primero al Banco Nación y, ante una falla, a DolarApi (Ámbito Financiero).
          */
         get: operations["get__exchange_rates_bna"];
         put?: never;
@@ -5836,10 +5836,13 @@ export interface components {
             operation: "SELL";
             /** @description Decimal serializado como texto, nunca float. */
             rate: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Fecha y hora publicadas por BNA con la fuente oficial, o fecha y hora de actualización informadas por DolarApi con la fuente alternativa.
+             */
             quotedAt: string;
             /** @enum {string} */
-            source: "https://www.bna.com.ar/Personas";
+            source: "https://www.bna.com.ar/Personas" | "https://dolarapi.com/v1/ambito/dolares/bna";
         };
         SelectionSnapshot: {
             token: string;
@@ -21435,7 +21438,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description La cotización oficial no está disponible (BNA_REFERENCE_UNAVAILABLE). */
+            /** @description Ninguna de las dos fuentes permite obtener una referencia válida (BNA_REFERENCE_UNAVAILABLE). */
             503: {
                 headers: {
                     [name: string]: unknown;

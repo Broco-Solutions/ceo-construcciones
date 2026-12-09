@@ -185,11 +185,11 @@ La migración aditiva de herramientas es `20261201000100_tool_assets`. La habili
 
 ## ID 08 · Referencia interna BNA (3.8 y 3.11)
 
-1. En una base local sintética, abrir un presupuesto en ARS como Gerencia o Cómputo. Comparar la tasa y fecha del resumen con la fila Dolar U.S.A, columna Venta, de [Billetes en el Banco Nación](https://www.bna.com.ar/Personas). Usar la fecha publicada, que puede corresponder al último día hábil.
-2. Comprobar el costo y el precio de venta aproximados en USD, con redondeo al centavo. Comparar moneda, recargo e IVA con los valores en ARS y verificar que el PDF conserve sólo los datos del cliente.
-3. Simular una respuesta 503 del endpoint. Confirmar el aviso y guardar, previsualizar y emitir. Verificar que consultar la cotización no agrega revisiones y que las previas conservan su PDF. En un presupuesto en USD, verificar que se omite la sección.
+1. En una base local sintética, abrir un presupuesto en ARS como Gerencia o Cómputo. Con BNA disponible, comprobar la etiqueta «Banco Nación — Billetes» y comparar importe y fecha con la fila Dolar U.S.A, columna Venta. La fecha publicada puede corresponder al último día hábil. [Billetes en el Banco Nación](https://www.bna.com.ar/Personas)
+2. Simular HTTP 403 de BNA y una respuesta válida de DolarApi. Comprobar la etiqueta «DolarApi (Ámbito Financiero)» y «Última actualización informada» con la fecha de esa fuente. Con ambas fuentes disponibles por separado, comprobar en escritorio y móvil el costo y el precio de venta aproximados en USD, redondeados al centavo, y los importes originales en ARS. [DolarApi](https://dolarapi.com/docs/argentina/ambito/)
+3. Simular una falla de ambas fuentes y confirmar el aviso del HTTP 503 del endpoint. Guardar, previsualizar y emitir en los tres escenarios. Verificar que consultar la cotización no agrega revisiones y que el PDF histórico conserva sus bytes. En un presupuesto en USD, comprobar que se omiten la sección y la solicitud.
 4. Confirmar que Compras, Jefe de Obra y Administración restringida reciben 403 al solicitar la cotización con sus sesiones.
-5. En la próxima validación autorizada en preproducción, repetir la consulta con Gerencia o Cómputo. Si devuelve 503, correlacionar la hora del pedido con `bna_reference_failed` en Railway y anotar `reason`, `phase` y `status` cuando esté presente. La caché de fallas agrupa las consultas durante un minuto. El 09/12/2026 la fuente y la API local respondieron 200 con ARS 1.645,00 y fecha publicada 04/12/2026, 17:03 de Argentina. La causa de los 503 de preproducción sigue pendiente.
+5. En la próxima validación autorizada en preproducción, repetir la consulta con Gerencia o Cómputo. Correlacionar la respuesta con `bna_reference_failed` y, si se sirvió DolarApi, `bna_reference_fallback_used`. El 09/12/2026 a las 09:25:12 de Argentina, Railway registró HTTP 403 de BNA en `headers`. Queda pendiente comprobar DolarApi desde Railway. La caché conserva una cotización válida por 15 minutos o la falla de ambas fuentes por un minuto.
 
 ## ID 09 · Advertencia de cantidades de OC (3.12 y 4.4)
 

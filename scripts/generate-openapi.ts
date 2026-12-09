@@ -2035,17 +2035,21 @@ operation(
     market: literal("BILLETES"),
     operation: literal("SELL"),
     rate: dec,
-    quotedAt: { type: "string", format: "date-time" },
-    source: literal("https://www.bna.com.ar/Personas"),
+    quotedAt: {
+      type: "string",
+      format: "date-time",
+      description: "Fecha y hora publicadas por BNA con la fuente oficial, o fecha y hora de actualización informadas por DolarApi con la fuente alternativa.",
+    },
+    source: { type: "string", enum: ["https://www.bna.com.ar/Personas", "https://dolarapi.com/v1/ambito/dolares/bna"] },
   })),
   {
     roles: writers,
-    description: "Referencia informativa de la fuente oficial. quotedAt es la fecha y hora publicadas por BNA. Si la cotización no está disponible, responde 503 BNA_REFERENCE_UNAVAILABLE.",
+    description: "Referencia informativa. Se consulta primero al Banco Nación y, ante una falla, a DolarApi (Ámbito Financiero).",
   },
 );
 paths["/exchange-rates/bna"].get.responses[503] = {
   ...errors[503],
-  description: "La cotización oficial no está disponible (BNA_REFERENCE_UNAVAILABLE).",
+  description: "Ninguna de las dos fuentes permite obtener una referencia válida (BNA_REFERENCE_UNAVAILABLE).",
 };
 operation(
   "/purchase-orders/{id}",

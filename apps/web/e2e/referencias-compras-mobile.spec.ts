@@ -42,67 +42,87 @@ async function fits(page: Page) {
   expect(scroll).toBeLessThanOrEqual(width);
 }
 
-for (const width of [390, 360]) {
-  test(`Referencia BNA a ${width} px conserva moneda, cálculo y PDF histórico`, async ({ page }) => {
-    const { api, budget, issue, path } = await prepare();
-    try {
-      await page.setViewportSize({ width, height: 844 });
-      await login(page, 'GERENCIA');
-      const original = await api.get<Schemas['BudgetEditor']>(path);
-      const pdfPath = `/api/v1/budget-issues/${issue.id}/pdf`;
-      const historical = await (await page.request.get(pdfPath)).body();
-      expect(historical.subarray(0, 4).toString()).toBe('%PDF');
+const bnaScenarios = [
+  {
+    label: 'oficial', mobileWidth: 390,
+    source: 'https://www.bna.com.ar/Personas', rate: '800.00', quotedAt: '2026-11-28T17:01:00-03:00',
+    sourceLabel: 'Fuente: Banco Nación — Billetes', dateLabel: 'Cotización: 28/11/2026',
+    displayRate: 'ARS 800,00 por USD', cost: 'USD 2,50', sale: 'USD 3,75',
+  },
+  {
+    label: 'alternativa', mobileWidth: 390,
+    source: 'https://dolarapi.com/v1/ambito/dolares/bna', rate: '640.00', quotedAt: '2026-11-27T20:01:00.000Z',
+    sourceLabel: 'Fuente: DolarApi (Ámbito Financiero)', dateLabel: 'Última actualización informada: 27/11/2026',
+    displayRate: 'ARS 640,00 por USD', cost: 'USD 3,13', sale: 'USD 4,69',
+  },
+  { label: 'no disponible', mobileWidth: 360, source: null },
+] as const;
 
-      await page.route('**/api/v1/exchange-rates/bna', (route) => route.fulfill(width === 390 ? {
-        json: { data: {
-          currency: 'USD', referenceCurrency: 'ARS', bank: 'BNA', market: 'BILLETES',
-          operation: 'SELL', rate: '800.00', quotedAt: '2026-11-28T17:01:00-03:00', source: 'https://www.bna.com.ar/Personas',
-        } },
-      } : { status: 503, json: { error: { code: 'BNA_REFERENCE_UNAVAILABLE', message: 'Sin cotización' } } }));
+for (const scenario of bnaScenarios) {
+  for (const width of [1440, scenario.mobileWidth]) {
+    test(`Referencia BNA ${scenario.label} a ${width} px conserva moneda, cálculo y PDF histórico`, async ({ page }) => {
+      const { api, budget, issue, path } = await prepare();
+      try {
+        await page.setViewportSize({ width, height: 844 });
+        await login(page, 'GERENCIA');
+        const original = await api.get<Schemas['BudgetEditor']>(path);
+        const pdfPath = `/api/v1/budget-issues/${issue.id}/pdf`;
+        const historical = await (await page.request.get(pdfPath)).body();
+        expect(historical.subarray(0, 4).toString()).toBe('%PDF');
 
-      await page.goto(`/presupuestos/editor/${budget.id}`);
-      const internal = page.getByTestId('budget-bna-reference');
-      if (width === 390) {
-        await expect(internal).toContainText('ARS 800,00');
-        await expect(internal).toContainText('28/11/2026');
-        await expect(internal).toContainText('USD 2,50');
-        await expect(internal).toContainText('USD 3,75');
-      } else {
-        await expect(internal).toContainText('No se pudo obtener la cotización de referencia del Banco Nación.');
-      }
-      await expect(page.locator('.budget-summary')).toContainText('ARS 3.000,00');
-      await fits(page);
-      await page.getByRole('tab', { name: 'Presentación y PDF' }).click();
-      await expect(page.getByRole('button', { name: 'Emitir y descargar' })).toBeEnabled();
-      const previewRequest = page.waitForRequest((request) => request.url().endsWith(`${path}/preview`));
-      await page.getByRole('button', { name: 'Previsualizar' }).click();
-      expect((await previewRequest).postDataJSON()).toEqual(original.draft?.content);
-      const preview = page.getByRole('dialog', { name: 'Vista previa comercial' });
-      await expect(preview.getByTitle('PDF comercial del presupuesto')).toBeVisible();
-      await preview.getByRole('button', { name: 'Cerrar' }).click();
+        await page.route('**/api/v1/exchange-rates/bna', (route) => route.fulfill(scenario.source ? {
+          json: { data: {
+            currency: 'USD', referenceCurrency: 'ARS', bank: 'BNA', market: 'BILLETES',
+            operation: 'SELL', rate: scenario.rate, quotedAt: scenario.quotedAt, source: scenario.source,
+          } },
+        } : { status: 503, json: { error: { code: 'BNA_REFERENCE_UNAVAILABLE', message: 'Sin cotización' } } }));
 
-      const afterRead = await api.get<Schemas['BudgetEditor']>(path);
-      expect(afterRead.versions).toEqual(original.versions);
-      expect(afterRead.draft).toEqual(original.draft);
-      const downloaded = await (await page.request.get(pdfPath)).body();
-      expect(downloaded.equals(historical)).toBe(true);
+        await page.goto(`/presupuestos/editor/${budget.id}`);
+        const internal = page.getByTestId('budget-bna-reference');
+        const unavailable = 'No se pudo obtener la cotización de referencia del Banco Nación.';
+        await expect(internal).toContainText('Referencia en dólares — BNA vendedor');
+        if (scenario.source) {
+          await expect(internal).toContainText(scenario.displayRate);
+          await expect(internal).toContainText(scenario.sourceLabel);
+          await expect(internal).toContainText(scenario.dateLabel);
+          await expect(internal).toContainText(scenario.cost);
+          await expect(internal).toContainText(scenario.sale);
+          await expect(internal).not.toContainText(unavailable);
+        } else {
+          await expect(internal).toContainText(unavailable);
+          await expect(internal).not.toContainText('Costo total aproximado');
+        }
+        await expect(page.locator('.budget-summary')).toContainText('ARS 2.000,00');
+        await expect(page.locator('.budget-summary')).toContainText('ARS 3.000,00');
+        await fits(page);
+        await page.getByRole('tab', { name: 'Presentación y PDF' }).click();
+        const emit = page.getByRole('button', { name: 'Emitir y descargar' });
+        await expect(emit).toBeEnabled();
+        const previewRequest = page.waitForRequest((request) => request.url().endsWith(`${path}/preview`));
+        await page.getByRole('button', { name: 'Previsualizar' }).click();
+        expect((await previewRequest).postDataJSON()).toEqual(original.draft?.content);
+        const preview = page.getByRole('dialog', { name: 'Vista previa comercial' });
+        await expect(preview.getByTitle('PDF comercial del presupuesto')).toBeVisible();
+        await preview.getByRole('button', { name: 'Cerrar' }).click();
 
-      if (width === 360) {
+        const afterRead = await api.get<Schemas['BudgetEditor']>(path);
+        expect(afterRead.versions).toEqual(original.versions);
+        expect(afterRead.draft).toEqual(original.draft);
         const [saved] = await Promise.all([
           page.waitForResponse((response) => response.url().endsWith(path) && response.request().method() === 'PUT'),
           page.getByRole('button', { name: 'Guardar borrador', exact: true }).click(),
         ]);
         expect(saved.ok()).toBe(true);
         expect((await saved.json()).data.revision).toBeGreaterThan(original.draft!.revision);
-        const emit = page.getByRole('button', { name: 'Emitir y descargar' });
         const [download] = await Promise.all([page.waitForEvent('download'), emit.click()]);
         expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+        const downloaded = await (await page.request.get(pdfPath)).body();
+        expect(downloaded.equals(historical)).toBe(true);
+      } finally {
+        await api.dispose();
       }
-    } finally {
-      await api.dispose();
-    }
-  });
-
+    });
+  }
 }
 
 const orderWithin = 'Las cantidades evaluadas están dentro de lo previsto en el presupuesto.';
@@ -444,20 +464,23 @@ test('OC general se revisa y se crea sin consultar cantidades de una obra', asyn
   }
 });
 
-test('Un presupuesto en USD conserva su moneda y omite la consulta BNA', async ({ page }) => {
-  const { api, budget } = await prepare('USD');
-  try {
-    await login(page, 'COMPUTO');
-    let requests = 0;
-    await page.route('**/api/v1/exchange-rates/bna', (route) => {
-      requests++;
-      return route.abort();
-    });
-    await page.goto(`/presupuestos/editor/${budget.id}`);
-    await expect(page.locator('.budget-summary')).toContainText('USD 3.000,00');
-    await expect(page.getByTestId('budget-bna-reference')).toHaveCount(0);
-    expect(requests).toBe(0);
-  } finally {
-    await api.dispose();
-  }
-});
+for (const width of [1440, 390]) {
+  test(`Un presupuesto en USD conserva su moneda y omite la consulta BNA a ${width} px`, async ({ page }) => {
+    const { api, budget } = await prepare('USD');
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page, 'COMPUTO');
+      let requests = 0;
+      await page.route('**/api/v1/exchange-rates/bna', (route) => {
+        requests++;
+        return route.abort();
+      });
+      await page.goto(`/presupuestos/editor/${budget.id}`);
+      await expect(page.locator('.budget-summary')).toContainText('USD 3.000,00');
+      await expect(page.getByTestId('budget-bna-reference')).toHaveCount(0);
+      expect(requests).toBe(0);
+    } finally {
+      await api.dispose();
+    }
+  });
+}
