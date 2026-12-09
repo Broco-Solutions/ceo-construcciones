@@ -1,14 +1,15 @@
 import { chooseOption } from './helpers';
 // Jefe de Obra en celular (Pixel 7) contra la API real: accesos rápidos, pedido táctil, recepción y consumo.
-// La API directa se usa SÓLO para PREPARACIÓN (OC emitida por Compras para poder recibir).
+// La API directa prepara las OC sintéticas y comprueba permisos y saldos.
 import { expect, test, type Page } from '@playwright/test';
 import { apiAs, byCode, login, ORIGIN, pickMaterial, uid } from './helpers';
+import type { Schemas } from '../lib/api';
 
 test.describe.configure({ mode: 'serial' });
 
 const SUF = `${Date.now().toString(36).slice(-4)}${uid().slice(0, 3)}`.toUpperCase();
 const EVID = 'docs/evidencia';
-const st: { requestId?: string; orderId?: string; orderNumber?: string } = {};
+const st: { requestId?: string } = {};
 
 async function noHorizontalScroll(page: Page, label: string) {
   await page.waitForLoadState('networkidle');
@@ -60,50 +61,156 @@ test('pedido nuevo con controles táctiles', async ({ page }) => {
   st.requestId = page.url().split('/').pop()!;
 });
 
-test('recepción desde el celular', async ({ page, browser }) => {
+test('recepción móvil parcial y completa sin duplicar el stock al reintentar', async ({ page }) => {
   test.skip(!st.requestId, 'requiere el pedido');
-  // PREPARACIÓN: Compras crea y emite una OC para el pedido (no es el objeto del caso).
-  const ctx = await browser.newContext();
-  const c = await ctx.newPage();
-  await login(c, 'COMPRAS');
-  const get = async (p: string) => (await (await c.request.get(`/api/v1${p}`)).json()).data;
-  const req = await get(`/requests/${st.requestId}`);
-  const locs: { id: string; code: string }[] = await get('/locations?pageSize=100');
-  const sups: { id: string; active: boolean }[] = await get('/suppliers?pageSize=100');
-  const r = await c.request.post('/api/v1/purchase-orders', {
-    headers: { ...ORIGIN, 'Idempotency-Key': `e2e-oc-${SUF}` },
-    data: {
-      requestId: st.requestId,
-      workId: req.workId,
-      supplierId: sups.find((s) => s.active)!.id,
-      destinationId: locs.find((l) => l.code === 'OBRA-OBR-DEMO-01')!.id,
-      currency: 'ARS',
-      taxBasis: 'UNSPECIFIED',
-      lines: req.lines.map((l: { materialId: string; quantity: string }) => ({ materialId: l.materialId, quantity: l.quantity, unitPrice: '1000', baseQuantity: '1' })),
-    },
-  });
-  expect(r.status(), await r.text()).toBeLessThan(300);
-  const order = (await r.json()).data;
-  const iss = await c.request.post(`/api/v1/purchase-orders/${order.id}/status`, { headers: { ...ORIGIN, 'Idempotency-Key': `e2e-iss-${SUF}` }, data: { status: 'ISSUED' } });
-  expect(iss.status(), await iss.text()).toBeLessThan(300);
-  await ctx.close();
-  st.orderId = order.id;
-  st.orderNumber = `OC-${order.number}`;
+  const compras = await apiAs('COMPRAS');
+  const gerencia = await apiAs('GERENCIA');
+  const req = await compras.get<Schemas['RequestDetail']>(`/requests/${st.requestId}`);
+  const [dest, galpon, cal, suppliers, otherWork] = await Promise.all([
+    byCode<Schemas['Location']>(compras, '/locations', 'OBRA-OBR-DEMO-01'),
+    byCode<Schemas['Location']>(compras, '/locations', 'GAL-01'),
+    byCode<Schemas['Material']>(compras, '/materials', 'CAL-001'),
+    compras.list<Schemas['Supplier']>('/suppliers?pageSize=100'),
+    gerencia.send<Schemas['Work']>('POST', '/works', { code: `MOV-${SUF}`, name: `Obra ajena ${SUF}` }),
+  ]);
+  const otherDest = await byCode<Schemas['Location']>(gerencia, '/locations', `OBRA-${otherWork.code}`);
+  const cement = req.lines[0].materialId;
+  async function issue(workId: string, destinationId: string, key: string, lines: Schemas['OrderInput']['lines']) {
+    const order = await compras.send<Schemas['OrderDetail']>('POST', '/purchase-orders', {
+      workId, destinationId,
+      supplierId: suppliers.data.find((s) => s.active)!.id,
+      currency: 'ARS', taxBasis: 'UNSPECIFIED', lines,
+    }, `e2e-oc-${key}-${SUF}`);
+    await compras.send('POST', `/purchase-orders/${order.id}/status`, { status: 'ISSUED' }, `e2e-iss-${key}-${SUF}`);
+    return order;
+  }
+  const orderLines = [
+    { materialId: cement, quantity: '2', baseQuantity: '1' },
+    { materialId: cal.id, quantity: '0.00000008', baseQuantity: '1', unitPrice: '70' },
+  ];
+  const order = await issue(req.workId, dest.id, 'norte', orderLines);
+  const foreign = await issue(otherWork.id, otherDest.id, 'ajena', orderLines);
+  const warehouse = await issue(req.workId, galpon.id, 'galpon', orderLines);
+  const stock = async (materialId: string) => Number((
+    await gerencia.list<Schemas['StockBalance']>(`/stock?locationId=${dest.id}&materialId=${materialId}`)
+  ).data[0]?.physical ?? 0);
+  const initialCement = await stock(cement);
+  const initialCal = await stock(cal.id);
+  expect(order.lines.find((line) => line.materialId === cement)?.unitPrice).toBeNull();
 
   await login(page, 'JEFE_OBRA');
   await page.locator('#contenido').getByRole('link', { name: 'Recepciones' }).first().tap();
-  await page.waitForURL(/\/recepciones/);
-  await page.getByText(st.orderNumber).locator('visible=true').first().tap();
-  await page.waitForURL(`**/recepciones/${st.orderId}`);
-  await page.getByLabel('N.º de remito').fill(`RM-${SUF}`);
-  const loc = page.getByLabel('Ubicación que recibe');
-  if (!(await loc.inputValue())) await selectByText(loc, 'Obra Demo Norte');
-  await page.getByRole('button', { name: /^Sumar 1 a Cantidad recibida de Cemento portland/ }).tap();
-  await noHorizontalScroll(page, 'recepción');
+  const issued = page.getByTestId('pending-receipts-ISSUED');
+  const card = issued.getByRole('button', { name: new RegExp(`^OC-${order.number}\\b`) });
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(card).toContainText('Emitida');
+    await expect(card).toContainText('Obra Demo Norte');
+    await expect(card).toContainText('Destino: Obra Demo Norte');
+    await expect(card).toContainText('Cemento portland');
+    await expect(card).toContainText('Cal hidráulica');
+    await expect(issued.getByText(`OC-${foreign.number}`, { exact: true })).toHaveCount(0);
+    await expect(issued.getByText(`OC-${warehouse.number}`, { exact: true })).toHaveCount(0);
+    await noHorizontalScroll(page, `recepciones ${width}px`);
+  }
+  await card.tap();
+  await page.waitForURL(`**/recepciones/${order.id}`);
+  const path = `/api/v1/purchase-orders/${order.id}`;
+  const detail = await (await page.request.get(path)).json();
+  expect(detail.data).not.toHaveProperty('supplierId');
+  expect(detail.data).not.toHaveProperty('totalAmount');
+  expect(detail.data.lines[1]).not.toHaveProperty('unitPrice');
+  expect((await page.request.get(`/api/v1/purchase-orders/${foreign.id}`)).status()).toBe(403);
+  for (const unauthorized of [galpon, otherDest]) {
+    const denied = await page.request.post(`${path}/receipts`, {
+      headers: { ...ORIGIN, 'Idempotency-Key': `e2e-denied-${unauthorized.id}-${SUF}` },
+      data: { locationId: unauthorized.id, deliveryNote: 'Sin permiso', lines: [{ orderLineId: order.lines[0].id, quantity: '1' }] },
+    });
+    expect(denied.status()).toBe(403);
+  }
+  const cementInput = page.getByLabel(/^Cantidad recibida de Cemento portland/);
+  const calInput = page.getByLabel(/^Cantidad recibida de Cal hidráulica/);
+  const review = page.getByRole('button', { name: 'Revisar recepción' });
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Confirmar recepción' });
+  const firstRemito = `RM-${SUF}-1`;
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole('heading', { name: `Recibir OC-${order.number}` })).toBeVisible();
+    await expect(page.getByText('Destino de recepción')).toBeVisible();
+    await expect(page.getByText('Obra Demo Norte', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Ubicación que recibe')).toHaveCount(0);
+    await expect(cementInput).toHaveAttribute('inputmode', 'decimal');
+    await expect(page.getByRole('button', { name: 'Actualizar precios' })).toHaveCount(0);
+    await noHorizontalScroll(page, `formulario ${width}px`);
+  }
+  await page.getByLabel('N.º de remito').fill(firstRemito);
+  await cementInput.fill('2,00000001');
+  await expect(page.getByText('La cantidad supera lo pendiente.')).toBeVisible();
+  await expect(review).toBeDisabled();
+  await page.locator('.cmp-receipt-line').filter({ has: cementInput }).getByRole('button', { name: 'Todo', exact: true }).tap();
+  await expect(cementInput).toHaveValue('2');
+  await page.getByRole('button', { name: /^Restar 1 a Cantidad recibida de Cemento portland/ }).tap();
+  await expect(cementInput).toHaveValue('1');
+  await expect(calInput).toHaveValue('');
   await page.screenshot({ path: `${EVID}/14-movil-recepcion.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Revisar recepción' }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar recepción' }).tap();
+
+  const sent: { key: string; body: Schemas['ReceiptInput'] }[] = [];
+  // El servidor registra la primera recepción y se pierde la respuesta en el navegador.
+  await page.route(`**${path}/receipts**`, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+    if (sent.length > 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort('connectionreset');
+  });
+  await review.tap();
+  await expect(dialog).toContainText(firstRemito);
+  await expect(dialog).toContainText('Obra Demo Norte');
+  await expect(dialog).toContainText('Cemento portland: 1 kg');
+  await expect(dialog).not.toContainText('Cal hidráulica');
+  await confirm.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  const retry = dialog.getByRole('button', { name: 'Reintentar', exact: true });
+  await expect(retry).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ deliveryNote: firstRemito, locationId: dest.id, lines: [{ quantity: '1' }] });
+  await retry.tap();
   await toast(page, 'Recepción registrada correctamente');
+  expect(sent).toHaveLength(2);
+  expect(sent[0].key).toBeTruthy();
+  expect(sent[1]).toEqual(sent[0]);
+
+  await expect(page.getByText('Recepción parcial', { exact: true })).toBeVisible();
+  await expect(page.getByText('Pendiente 1 kg', { exact: true })).toBeVisible();
+  const history = page.getByTestId('receipt-history');
+  const first = history.getByTestId('receipt-item').filter({ hasText: firstRemito });
+  await expect(first).toHaveCount(1);
+  await expect(first).toContainText('Jefe Demo');
+  expect(await stock(cement)).toBe(initialCement + 1);
+  expect(await stock(cal.id)).toBe(initialCal);
+
+  await page.goto('/recepciones');
+  const partial = page.getByTestId('pending-receipts-PARTIALLY_RECEIVED');
+  await partial.getByRole('button', { name: new RegExp(`^OC-${order.number}\\b`) }).tap();
+  const secondRemito = `RM-${SUF}-2`;
+  await page.getByLabel('N.º de remito').fill(secondRemito);
+  await page.getByRole('button', { name: 'Recibir todo lo pendiente' }).tap();
+  await expect(cementInput).toHaveValue('1');
+  await expect(calInput).toHaveValue('0,00000008');
+  await review.tap();
+  await confirm.tap();
+  await expect(page.getByText('Recibida', { exact: true })).toBeVisible();
+  await expect(history.getByTestId('receipt-item')).toHaveCount(2);
+  await expect(history).toContainText(secondRemito);
+  expect(await stock(cement)).toBe(initialCement + 2);
+  expect(await stock(cal.id)).toBeCloseTo(initialCal + 0.00000008, 9);
+  await compras.dispose();
+  await gerencia.dispose();
 });
 
 test('consumo desde el celular', async ({ page }) => {

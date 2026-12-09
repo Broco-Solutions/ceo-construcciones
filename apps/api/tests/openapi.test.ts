@@ -64,6 +64,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/auth/login": ["post"],
       "/auth/logout": ["post"],
       "/auth/me": ["get"],
+      "/exchange-rates/bna": ["get"],
+      "/purchase-orders/quantity-check": ["post"],
       "/users": ["get", "post"],
       "/users/{id}": ["patch"],
       "/users/{id}/assignments": ["get", "put"],
@@ -105,6 +107,10 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/reports/purchases/export": ["get"],
       "/locations": ["get", "post"],
       "/locations/{id}": ["get", "patch"],
+      "/tools": ["get", "post"],
+      "/tools/{id}": ["get"],
+      "/tools/{id}/movements": ["post"],
+      "/tools/{id}/history": ["get"],
       "/units": ["get", "post"],
       "/units/{id}": ["get", "patch"],
       "/categories": ["get", "post"],
@@ -141,6 +147,7 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/purchase-orders": ["get", "post"],
       "/purchase-orders/{id}": ["get", "patch"],
       "/purchase-orders/{id}/status": ["post"],
+      "/purchase-orders/{id}/prices": ["put"],
       "/purchase-orders/{id}/invoice-reference": ["put"],
       "/purchase-orders/{id}/receipts": ["get", "post"],
       "/purchase-orders/{id}/pdf": ["get"],
@@ -188,6 +195,16 @@ describe("contrato OpenAPI completo y sincronizado", () => {
     expect(Object.keys(disk.paths).sort()).toEqual(
       Object.keys(expected).sort(),
     );
+    expect(disk.paths["/exchange-rates/bna"].get["x-roles"]).toEqual(["GERENCIA", "COMPUTO"]);
+    const bnaReference = disk.components.schemas.BnaReference.properties;
+    expect(bnaReference.source.enum).toEqual([
+      "https://www.bna.com.ar/Personas",
+      "https://dolarapi.com/v1/ambito/dolares/bna",
+    ]);
+    expect(bnaReference.market.enum).toEqual(["BILLETES"]);
+    expect(bnaReference.quotedAt.description).toMatch(/BNA.*actualización informadas por DolarApi/);
+    expect(disk.paths["/exchange-rates/bna"].get.responses[503].description).toContain("Ninguna de las dos fuentes");
+    expect(disk.paths["/purchase-orders/quantity-check"].post["x-roles"]).toEqual(["GERENCIA", "COMPRAS"]);
     const operationIds = new Set<string>();
     for (const [route, methods] of Object.entries(expected)) {
       expect(Object.keys(disk.paths[route]).sort()).toEqual(methods.sort());
@@ -258,6 +275,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/reservations",
       "/movements",
       "/imports/initial-stock/commit",
+      "/tools",
+      "/tools/{id}/movements",
     ])
       expect(disk.paths[route].post.parameters).toContainEqual(
         expect.objectContaining({ name: "Idempotency-Key", required: true }),

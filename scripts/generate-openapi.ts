@@ -34,6 +34,7 @@ import {
   priceSchema,
 } from "../apps/api/src/modules/catalog";
 import { reserveSchema, moveSchema, stockSituation } from "../apps/api/src/modules/inventory";
+import { toolCreateSchema, toolMovementSchema } from "../apps/api/src/modules/tool-assets";
 import {
   itemSchema,
   computationSchema,
@@ -47,6 +48,9 @@ import {
   commercialLine,
   quotationSchema,
   orderSchema,
+  orderLineSchema,
+  orderPricesSchema,
+  orderQuantityCheckSchema,
   receiptSchema,
 } from "../apps/api/src/modules/procurement";
 import { schemas as importSchemas } from "../apps/api/src/modules/imports";
@@ -247,6 +251,9 @@ for (const [name, schema] of Object.entries({
   VersionInput: versionSchema,
   RequestInput: requestSchema,
   CommercialLineInput: commercialLine,
+  OrderLineInput: orderLineSchema,
+  OrderPricesInput: orderPricesSchema,
+  OrderQuantityCheckInput: orderQuantityCheckSchema,
   QuotationInput: quotationSchema,
   OrderInput: orderSchema,
   ReceiptInput: receiptSchema,
@@ -418,8 +425,10 @@ add(
 extend("RequestDetail", "MaterialRequest", { lines: arr(ref("RequestLine")) });
 extend("QuotationDetail", "Quotation", { lines: arr(ref("QuotationLine")) });
 extend("OrderLineDetail", "PurchaseOrderLine", {
+  priceEstimated: bool,
   pendingQuantity: dec,
   lineAmount: nullable(dec),
+  priceStatus: { type: "string", enum: ["PENDING", "ESTIMATED", "CONFIRMED"] },
 });
 extend("OrderDetail", "PurchaseOrder", {
   lines: arr(ref("OrderLineDetail")),
@@ -430,19 +439,32 @@ extend("OrderDetail", "PurchaseOrder", {
   invoiceLoadedByName: nullable(str),
   totalAmount: nullable(dec),
   amountWarning: {
-    anyOf: [{ const: "ROUNDING_POLICY_REQUIRED" }, { type: "null" }],
+    anyOf: [{ const: "ROUNDING_POLICY_REQUIRED" }, { const: "PRICE_PENDING" }, { type: "null" }],
   },
 });
 schemas.OrderDetail.properties.notesPublic = bool;
 schemas.OrderDetail.description =
-  "OC nuevas: HALF_UP a 2 decimales por importe extendido, total como suma de líneas; precios y equivalencias originales intactos, sin agregar IVA. OC históricas sin política: importes exactos hasta 8 decimales; si no son representables, null y ROUNDING_POLICY_REQUIRED.";
+  "unitPrice conserva el precio original; confirmedUnitPrice contiene la actualización posterior. lineAmount y totalAmount usan el precio vigente, con HALF_UP a 2 decimales por renglón en OC nuevas y sin agregar IVA. Si falta algún precio, totalAmount es null y amountWarning es PRICE_PENDING. Los importes históricos sin política requieren una división exacta hasta 8 decimales.";
+const legacyOrderLine = { ...schemas.PurchaseOrderLine.properties };
+delete legacyOrderLine.confirmedUnitPrice;
+delete legacyOrderLine.priceEstimated;
+legacyOrderLine.unitPrice = dec;
+add("LegacyOrderLine", obj(legacyOrderLine));
+extend("PreviousOrderLineDetail", "LegacyOrderLine", {
+  pendingQuantity: dec,
+  lineAmount: nullable(dec),
+});
+extend("PreviousOrderDetail", "OrderDetail", {
+  lines: arr(ref("PreviousOrderLineDetail")),
+  amountWarning: nullable({ const: "ROUNDING_POLICY_REQUIRED" }),
+});
 extend("LegacyOrderDetail", "PurchaseOrder", {
-  lines: arr(ref("PurchaseOrderLine")),
+  lines: arr(ref("LegacyOrderLine")),
 });
 add("OrderWriteResult", {
-  anyOf: [ref("OrderDetail"), ref("LegacyOrderDetail")],
+  anyOf: [ref("OrderDetail"), ref("PreviousOrderDetail"), ref("LegacyOrderDetail")],
   description:
-    "Nueva OC devuelve OrderDetail. Una clave idempotente creada con el contrato anterior conserva LegacyOrderDetail; consultar GET /purchase-orders/{id} para descripciones/importes actuales, sin volver a crear.",
+    "Una nueva OC devuelve OrderDetail. Las claves idempotentes históricas conservan la respuesta original. Consultar GET /purchase-orders/{id} para ver el detalle vigente.",
 });
 add(
   "ChiefOrderLine",
@@ -1850,6 +1872,31 @@ operation(
   ref("VersionMaterials"),
 );
 
+operation(
+  "/purchase-orders/quantity-check",
+  "post",
+  "Comparar cantidades propuestas con el presupuesto de referencia",
+  add("OrderQuantityCheck", obj({
+    referenceVersionId: nullable(id),
+    materialDemandIncomplete: bool,
+    warnings: arr(obj({
+      materialId: id,
+      code: str,
+      name: str,
+      unit: str,
+      planned: nullable(dec),
+      purchased: dec,
+      proposed: dec,
+      total: dec,
+      excess: nullable(dec),
+    })),
+  })),
+  {
+    roles: buyers,
+    input: ref("OrderQuantityCheckInput"),
+    description: "Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.",
+  },
+);
 for (const [resource, detail, input, writeRoles, queries] of [
   [
     "requests",
@@ -1976,6 +2023,34 @@ operation(
   ref("Quotation"),
   { roles: buyers },
 );
+const literal = (value: string): S => ({ type: "string", enum: [value] });
+operation(
+  "/exchange-rates/bna",
+  "get",
+  "Consultar la cotización BNA Billetes vendedor",
+  add("BnaReference", obj({
+    currency: literal("USD"),
+    referenceCurrency: literal("ARS"),
+    bank: literal("BNA"),
+    market: literal("BILLETES"),
+    operation: literal("SELL"),
+    rate: dec,
+    quotedAt: {
+      type: "string",
+      format: "date-time",
+      description: "Fecha y hora publicadas por BNA con la fuente oficial, o fecha y hora de actualización informadas por DolarApi con la fuente alternativa.",
+    },
+    source: { type: "string", enum: ["https://www.bna.com.ar/Personas", "https://dolarapi.com/v1/ambito/dolares/bna"] },
+  })),
+  {
+    roles: writers,
+    description: "Referencia informativa. Se consulta primero al Banco Nación y, ante una falla, a DolarApi (Ámbito Financiero).",
+  },
+);
+paths["/exchange-rates/bna"].get.responses[503] = {
+  ...errors[503],
+  description: "Ninguna de las dos fuentes permite obtener una referencia válida (BNA_REFERENCE_UNAVAILABLE).",
+};
 operation(
   "/purchase-orders/{id}",
   "patch",
@@ -1989,7 +2064,7 @@ operation(
         notes: { type: "string", maxLength: 4000 },
         lines: {
           type: "array",
-          items: ref("CommercialLineInput"),
+          items: ref("OrderLineInput"),
           minItems: 1,
           maxItems: 500,
         },
@@ -2006,6 +2081,17 @@ operation(
   {
     roles: buyers,
     input: obj({ status: { type: "string", enum: ["ISSUED", "CANCELLED"] } }),
+  },
+);
+operation(
+  "/purchase-orders/{id}/prices",
+  "put",
+  "Confirmar precios de una OC emitida o recibida",
+  ref("OrderDetail"),
+  {
+    roles: buyers,
+    input: ref("OrderPricesInput"),
+    description: "Actualiza únicamente los renglones indicados, en la moneda y por la cantidad base de la OC. Registra actor, fecha y valores anteriores. Conserva la presentación comercial emitida.",
   },
 );
 operation(
@@ -2447,6 +2533,62 @@ paths["/api/health"].get.responses[503] = {
     },
   },
 };
+const tool = extend("ToolDetail", "ToolAsset", { location: ref("LocationSummary") });
+const toolState = add("ToolState", obj({
+  location: ref("LocationSummary"),
+  custodian: nullable(str),
+  condition: ref("ToolCondition"),
+}));
+const toolHistory = add("ToolHistoryEntry", obj({
+  id,
+  type: { type: "string", enum: ["CREATE", "DELIVERY", "RETURN", "TRANSFER", "CONDITION_CHANGE"] },
+  before: nullable(toolState),
+  after: extend("ToolEventState", "ToolState", { observation: nullable(str) }),
+  actorId: nullable(id),
+  actorName: nullable(str),
+  createdAt: { type: "string", format: "date-time" },
+}));
+const toolReaders = [...buyers, "JEFE_OBRA"];
+const toolAvailability = "Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.";
+operation("/tools", "get", "Listar herramientas", tool, {
+  roles: toolReaders,
+  list: true,
+  queries: [q("search", { type: "string", maxLength: 200 }), q("locationId", id), q("condition", ref("ToolCondition"))],
+  description: `Jefe de Obra sólo consulta herramientas ubicadas en sus obras asignadas. ${toolAvailability}`,
+});
+operation("/tools", "post", "Registrar herramienta individual", tool, {
+  roles: buyers,
+  input: zod("ToolCreateInput", toolCreateSchema),
+  status: 201,
+  idempotent: true,
+  description: `Asigna un código HER único. ${toolAvailability}`,
+});
+operation("/tools/{id}", "get", "Consultar herramienta", tool, {
+  roles: toolReaders,
+  description: `Jefe de Obra recibe 404 si la herramienta está fuera de sus obras asignadas. ${toolAvailability}`,
+});
+operation("/tools/{id}/movements", "post", "Registrar movimiento de herramienta", tool, {
+  roles: buyers,
+  input: zod("ToolMovementInput", toolMovementSchema),
+  status: 201,
+  idempotent: true,
+  example: { type: "DELIVERY", expectedVersion: 1, locationId: "ubicacion-id", custodian: "Juan Pérez" },
+  description: `Enviar la versión actual en expectedVersion. Una versión desactualizada devuelve 409 STALE_TOOL. En un traslado, omitir custodian conserva la asignación y null la limpia. En una devolución, omitirlo limpia la asignación. ${toolAvailability}`,
+});
+operation("/tools/{id}/history", "get", "Consultar historial de herramienta", toolHistory, {
+  roles: toolReaders,
+  list: true,
+  description: `Jefe de Obra puede consultar el historial si la ubicación actual pertenece a una obra asignada. ${toolAvailability}`,
+});
+for (const [path, methods] of Object.entries(paths)) {
+  if (!path.startsWith("/tools")) continue;
+  for (const operation of Object.values(methods) as S[]) {
+    operation.responses[503] = {
+      ...errors[503],
+      description: "El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED).",
+    };
+  }
+}
 function example(schema: S, depth = 0): unknown {
   if (depth > 12) return null;
   if (schema.$ref)

@@ -1,5 +1,7 @@
 # Estado del cierre de Etapa 1
 
+**30/11/2026 · ID 04, precios pendientes y estimativos en OC.** Codex implementó y verificó el cambio en `preproduccion` local con PostgreSQL aislado. Las recepciones operan por cantidad y el PDF conserva el precio registrado al emitir. La validación operativa de CEO sigue pendiente. [Evidencia en el estado del proyecto](ESTADO-PROYECTO.md).
+
 **24/11/2026 · Presentaciones de compra y alta de presupuestos.** Se verificó localmente la legibilidad de Costos de referencia y el alta de presupuestos con las opciones de plantilla ocultas temporalmente. La evidencia para 3.6, 3.7 y 3.9 figura en el [estado del proyecto](ESTADO-PROYECTO.md).
 
 **24/11/2026 · Usabilidad de costos de referencia y presupuestos.** Ajuste local vinculado a los puntos 3.5, 3.6 y 3.8–3.11 de V1. El [estado del proyecto](ESTADO-PROYECTO.md) registra las comprobaciones de la demo y sus pruebas. La validación de CEO del punto 7.7 sigue pendiente.

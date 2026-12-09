@@ -24,13 +24,13 @@ La implementación funcional F1–F7 está verificada. El estado de candidato/CI
 | R16 | XLSX, mapeo, diferencias y commit atómico | reference-prices.ts; imports.ts; PriceImport.tsx | reference-prices.integration; imports.integration | T25–28 |
 | R17 | Pedido manual y permisos preservados | procurement.ts; pedidos/nuevo/ | procurement; net-needs.integration; flows.spec; journey.spec | T29/T35 |
 | R18 | Necesidades P−C−S−T sin doble conteo | net-needs.ts; ReceiptCoverage; procurement.ts | net-needs.integration; closure.spec; DG real | T30–34 |
-| R19 | OC sin aprobación obligatoria, historia y política de importes | procurement.ts; shared.ts; OrderAmountPolicy | procurement; catalog-integration-gaps; journey.spec | T35/T37/T54 |
-| R20 | Recepción parcial/total e idempotencia transaccional | procurement.ts; reception-access.ts | inventory; procurement; closure-access; journey.spec | T35–38 |
+| R19 | OC sin aprobación obligatoria, historia y política de importes. ID 04 admite precios pendientes y estimativos con confirmación auditada y PDF emitido preservado | procurement.ts; order-pdf-v2.ts; OrderAmountPolicy | procurement; catalog-integration-gaps; journey.spec; features.spec | T35/T37/T54 y checklist 4.3/4.4/4.15 |
+| R20 | Recepción parcial/total e idempotencia transaccional, también con precios pendientes | procurement.ts; reception-access.ts | inventory; procurement; closure-access; journey.spec | T35–38 y checklist 4.6 |
 | R21 | Delegación por destino con revocación efectiva | reception-access.ts; receipt-desk.ts; DelegationsForm.tsx | closure-access; closure.spec | T36 |
 | R22 | Administración y factura/pago informativos auditados | order-administration.ts; administracion/; permissions.ts | closure-access; management-reports; closure.spec | T04/T05/T39 |
 | R23 | Stock, reservas, traslado, consumo, devolución y mínimos | inventory.ts; net-needs.ts; MovementForm.tsx | inventory; inventory-integration-gaps; journey.spec; mobile.spec | T38/T40 |
 | R24 | Seguimiento cuantitativo y Excel conciliados | reports.ts; management-reports.ts; reportes/ | reports.integration; management-reports.integration; journey.spec | T41–44 |
-| R25 | Indicadores por cliente/obra/proveedor, moneda e IVA | management-reports.ts; indicadores/ | management-reports.integration; closure.spec | T41–44 |
+| R25 | Indicadores por cliente/obra/proveedor, moneda e IVA. Se excluyen del total comparable las OC con precios pendientes o estimativos | management-reports.ts; indicadores/ | management-reports.integration; closure.spec | T41–44 y checklist 4.16 |
 | R26 | UX integrada, tokens y navegación responsive | BudgetEditor.tsx; shell.tsx; globals.css; lib/nav.ts | closure.spec; zz-base.spec; visual.spec; inspección PNG | T07/T09/T13/T48–50 |
 | R27 | Adaptador, dry-run y ejecución idempotente aislada | transition-ceo-obras.ts; imports.ts | transition.integration; release-compatibility | T45/T47; corte empresarial pendiente de export real |
 | R28 | Regresión API/PostgreSQL, runtime y navegador real | tests/; e2e/; workflows/api.yml; workflows/web.yml | Ver ACEPTACION-CIERRE-ETAPA-1.md y checks del PR | T51/T52 y suites completas |

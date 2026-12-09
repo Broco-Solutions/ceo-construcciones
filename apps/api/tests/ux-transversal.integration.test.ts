@@ -485,7 +485,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
         revision: 3,
       });
       expect(r2.number).toBe(2);
-      expect((r2.snapshot as any).commercial.pdfTemplateVersion).toBe(2);
+      expect((r2.snapshot as any).commercial.pdfTemplateVersion).toBe(3);
       expect(
         Buffer.from(
           await (await f.call(`budget-issues/${r1.id}/pdf`)).arrayBuffer(),

@@ -8,3 +8,4 @@ node_modules
 *.tsbuildinfo
 coverage/
 apps/api/next-env.d.ts
+/referencias-codex/

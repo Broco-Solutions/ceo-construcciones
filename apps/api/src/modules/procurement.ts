@@ -3,6 +3,7 @@ import { orderPresentation, orderPdfV2, publicOrderNotes, type OrderPresentation
 import { z } from "zod";
 import {
   Prisma,
+  type PurchaseOrderLine,
   PurchaseOrderStatus,
   RequestStatus,
   QuotationStatus,
@@ -18,6 +19,7 @@ import {
   text,
   decimal,
   money,
+  nonnegative,
   currency,
   taxBasis,
   D,
@@ -34,7 +36,7 @@ import {
 } from "./shared";
 import { idempotent, addPhysical } from "./inventory";
 import { receptionAccess } from "./reception-access";
-import { netNeedsInTransaction } from "./net-needs";
+import { materialDemandReference, netNeedsInTransaction } from "./net-needs";
 export const requestSchema = z
   .object({
     workId: id,
@@ -60,6 +62,9 @@ export const commercialLine = z
     baseQuantity: decimal,
   })
   .strict();
+export const orderLineSchema = commercialLine.extend({
+  unitPrice: money.nullable().optional(),
+});
 export const quotationSchema = z
   .object({
     supplierId: id,
@@ -83,9 +88,89 @@ export const orderSchema = z
     taxBasis,
     notesPublic: z.boolean().optional(),
     notes: z.string().max(4000).optional(),
-    lines: z.array(commercialLine).min(1).max(500),
+    lines: z.array(orderLineSchema).min(1).max(500),
   })
   .strict();
+export const orderQuantityCheckSchema = z.object({
+  workId: id,
+  excludeOrderId: id.optional(),
+  lines: z.array(z.object({
+    materialId: id,
+    quantity: nonnegative.refine((value) => /[1-9]/.test(value), "La cantidad debe ser positiva"),
+  }).strict()).min(1).max(500),
+}).strict();
+
+async function checkOrderQuantities(actor: Actor, input: z.infer<typeof orderQuantityCheckSchema>) {
+  const { workId, excludeOrderId, lines } = input;
+  const Quantity = Prisma.Decimal.clone({ precision: 50 });
+  return db.$transaction(async (tx) => {
+    await requireWork(actor, workId, tx);
+    if (excludeOrderId) {
+      found(await tx.purchaseOrder.findFirst({
+        where: { id: excludeOrderId, workId },
+        select: { id: true },
+      }));
+    }
+
+    const { reference, materialDemandIncomplete } = await materialDemandReference(tx, workId);
+    const result = { referenceVersionId: reference?.id ?? null, materialDemandIncomplete };
+    if (!reference) return { ...result, warnings: [] };
+
+    const proposed = new Map<string, Prisma.Decimal>();
+    for (const { materialId, quantity } of lines) {
+      proposed.set(materialId, (proposed.get(materialId) ?? new Quantity(0)).plus(quantity));
+    }
+    const materialIds = [...proposed.keys()];
+    const [materials, planned, purchased] = await Promise.all([
+      tx.material.findMany({
+        where: { id: { in: materialIds } },
+        select: { id: true, code: true, name: true, unit: { select: { code: true, symbol: true } } },
+      }),
+      tx.budgetMaterial.groupBy({
+        by: ["materialId"],
+        where: { versionId: reference.id, materialId: { in: materialIds } },
+        _sum: { quantity: true },
+      }),
+      tx.purchaseOrderLine.groupBy({
+        by: ["materialId"],
+        where: {
+          materialId: { in: materialIds },
+          orderId: excludeOrderId ? { not: excludeOrderId } : undefined,
+          order: { workId, status: { in: ["ISSUED", "PARTIALLY_RECEIVED", "RECEIVED"] } },
+        },
+        _sum: { quantity: true },
+      }),
+    ]);
+    if (materials.length !== materialIds.length)
+      throw new ApiError(404, "NOT_FOUND", "Material no encontrado.");
+
+    const plannedByMaterial = new Map(planned.map((row) => [row.materialId, row._sum.quantity]));
+    const purchasedByMaterial = new Map(purchased.map((row) => [row.materialId, row._sum.quantity]));
+    const warnings = materials.flatMap((material) => {
+      const expected = plannedByMaterial.get(material.id);
+      const previous = new Quantity(purchasedByMaterial.get(material.id) ?? 0);
+      const current = proposed.get(material.id)!;
+      const total = previous.plus(current);
+      if (expected ? total.lte(expected) : materialDemandIncomplete) return [];
+      return [{
+        materialId: material.id,
+        code: material.code,
+        name: material.name,
+        unit: material.unit.symbol ?? material.unit.code,
+        planned: expected?.toFixed() ?? null,
+        purchased: previous.toFixed(),
+        proposed: current.toFixed(),
+        total: total.toFixed(),
+        excess: expected ? total.minus(expected).toFixed() : null,
+      }];
+    });
+    return { ...result, warnings };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export const orderPricesSchema = z.object({
+  lines: z.array(z.object({ orderLineId: id, unitPrice: money }).strict()).min(1).max(500),
+}).strict();
 export const receiptSchema = z
   .object({
     locationId: id,
@@ -104,7 +189,10 @@ async function supplier(tx: Tx, supplierId: string) {
   if (!s.active) conflict("Proveedor inactivo");
   return s;
 }
-async function commercialCheck(tx: Tx, b: z.infer<typeof quotationSchema>) {
+async function commercialCheck(
+  tx: Tx,
+  b: Pick<z.infer<typeof orderSchema>, "supplierId" | "requestId" | "lines">,
+) {
   await supplier(tx, b.supplierId);
   uniqueLines(b.lines);
   for (const l of b.lines) await presentationCheck(tx, l, b.supplierId);
@@ -154,6 +242,50 @@ export function exactOrderAmount(line: {
     : null;
 }
 
+export function orderLineAmount(
+  line: { quantity: Prisma.Decimal; baseQuantity: Prisma.Decimal },
+  unitPrice: Prisma.Decimal | null,
+  round: boolean,
+) {
+  if (unitPrice === null) return null;
+  return round
+    ? line.quantity
+        .mul(unitPrice)
+        .div(line.baseQuantity)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    : exactOrderAmount({ ...line, unitPrice });
+}
+
+function priceStatus(line: PurchaseOrderLine) {
+  if (line.confirmedUnitPrice != null) return "CONFIRMED";
+  if (line.unitPrice === null) return "PENDING";
+  return line.priceEstimated ? "ESTIMATED" : "CONFIRMED";
+}
+
+async function draftOrderLines(
+  lines: z.infer<typeof orderLineSchema>[],
+  quoted: boolean,
+  previous: PurchaseOrderLine[] = [],
+) {
+  if ((await schemaCapabilities()).orderPrices) {
+    const byMaterial = new Map(previous.map((line) => [line.materialId, line]));
+    return lines.map((line) => {
+      const old = byMaterial.get(line.materialId);
+      const samePrice =
+        old && line.unitPrice != null && old.unitPrice?.eq(line.unitPrice) &&
+        old.presentationId === (line.presentationId ?? null) &&
+        old.baseQuantity.eq(line.baseQuantity);
+      return {
+        ...line,
+        priceEstimated: samePrice ? old.priceEstimated : !quoted && line.unitPrice != null,
+      };
+    });
+  }
+  if (lines.some((line) => line.unitPrice == null))
+    conflict("La base aún no admite órdenes con precios pendientes");
+  return lines;
+}
+
 export async function createOrder(
   tx: Tx,
   actor: Actor,
@@ -184,7 +316,7 @@ export async function createOrder(
     for (const l of b.lines) {
       const ql = q.lines.find((x) => x.materialId === l.materialId);
       if (
-        !ql ||
+        !ql || l.unitPrice == null ||
         !ql.unitPrice.eq(l.unitPrice) ||
         !ql.baseQuantity.eq(l.baseQuantity) ||
         ql.presentationId !== (l.presentationId || null)
@@ -193,8 +325,9 @@ export async function createOrder(
     }
   }
   const { lines, notesPublic, ...data } = b;
+  const create = await draftOrderLines(lines, !!b.quotationId);
   const order = await tx.purchaseOrder.create({
-    data: { ...data, createdById: actor.id, lines: { create: lines } },
+    data: { ...data, createdById: actor.id, lines: { create } },
     include: orderInclude,
   });
   if ((await schemaCapabilities()).coverage)
@@ -203,47 +336,45 @@ export async function createOrder(
   await audit(tx, actor, "PDF_VERSION", "PurchaseOrder", order.id, {version:2,notesPublic:notesPublic===true});
   return publicOrder(order, actor, tx);
 }
-async function publicOrder(
-  order: Prisma.PurchaseOrderGetPayload<{ include: typeof orderInclude }>,
-  actor: Actor,
+type IncludedOrder = Prisma.PurchaseOrderGetPayload<{ include: typeof orderInclude }>;
+
+async function valuedOrder(
+  order: IncludedOrder,
   client: Tx | typeof db = db,
+  original = false,
 ) {
   const { createdBy, invoiceLoadedBy, ...data } = order;
-  if (actor.role !== "JEFE_OBRA") {
-    const policy = (await schemaCapabilities()).coverage
-      ? await client.orderAmountPolicy.findUnique({
-          where: { orderId: order.id },
-        })
-      : null;
-    const amounts = order.lines.map((l) =>
-      policy
-        ? l.quantity
-            .mul(l.unitPrice)
-            .div(l.baseQuantity)
-            .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-        : exactOrderAmount(l),
-    );
-    const allExact = amounts.every((amount) => amount !== null);
-    return {
-      ...data,
-      createdByName: createdBy.name,
-      invoiceLoadedByName: invoiceLoadedBy?.name ?? null,
-      lines: order.lines.map((line, index) => ({
-        ...line,
-        pendingQuantity: line.quantity.minus(line.receivedQuantity),
-        lineAmount: amounts[index]?.toFixed() ?? null,
-      })),
-      totalAmount: allExact
-        ? amounts
-            .reduce<Prisma.Decimal>(
-              (total, amount) => total.plus(amount!),
-              D(0),
-            )
-            .toFixed()
-        : null,
-      amountWarning: allExact ? null : "ROUNDING_POLICY_REQUIRED",
-    };
-  }
+  const policy = (await schemaCapabilities()).coverage
+    ? await client.orderAmountPolicy.findUnique({ where: { orderId: order.id } })
+    : null;
+  const amounts = order.lines.map((line) => {
+    const price = original ? line.unitPrice : line.confirmedUnitPrice ?? line.unitPrice;
+    return orderLineAmount(line, price, !!policy);
+  });
+  const allExact = amounts.every((amount) => amount !== null);
+  const pendingPrices = order.lines.some((line) => priceStatus(line) === "PENDING");
+  return {
+    ...data,
+    createdByName: createdBy.name,
+    invoiceLoadedByName: invoiceLoadedBy?.name ?? null,
+    lines: order.lines.map((line, index) => ({
+      ...line,
+      unitPrice: line.unitPrice?.toFixed() ?? null,
+      priceEstimated: line.priceEstimated ?? false,
+      confirmedUnitPrice: line.confirmedUnitPrice?.toFixed() ?? null,
+      priceStatus: priceStatus(line),
+      pendingQuantity: line.quantity.minus(line.receivedQuantity),
+      lineAmount: amounts[index]?.toFixed() ?? null,
+    })),
+    totalAmount: allExact
+      ? amounts.reduce((total, amount) => total.plus(amount), D(0)).toFixed()
+      : null,
+    amountWarning: pendingPrices ? "PRICE_PENDING" : allExact ? null : "ROUNDING_POLICY_REQUIRED",
+  };
+}
+
+async function publicOrder(order: IncludedOrder, actor: Actor, client: Tx | typeof db = db) {
+  if (actor.role !== "JEFE_OBRA") return valuedOrder(order, client);
   return {
     id: order.id,
     number: order.number,
@@ -251,7 +382,7 @@ async function publicOrder(
     requestId: order.requestId,
     destinationId: order.destinationId,
     destination: order.destination,
-    createdByName: createdBy.name,
+    createdByName: order.createdBy.name,
     status: order.status,
     createdAt: order.createdAt,
     lines: order.lines.map((l) => ({
@@ -625,6 +756,10 @@ export async function handlerProcurement(
     }
   }
   if (resource === "purchase-orders") {
+    if (method === "POST" && key === "quantity-check" && s.length === 2) {
+      requireRoles(actor, "GERENCIA", "COMPRAS");
+      return ok(await checkOrderQuantities(actor, await parse(request, orderQuantityCheckSchema)));
+    }
     if (method === "GET" && key && action === "history" && s.length === 3) {
       requireRoles(actor, "GERENCIA", "COMPRAS", "COMPUTO");
       await orderAccess(actor, key);
@@ -727,13 +862,10 @@ export async function handlerProcurement(
             await commercialCheck(tx, {
               supplierId: o.supplierId,
               requestId: o.requestId ?? undefined,
-              currency: o.currency,
-              taxBasis: o.taxBasis,
               lines: o.lines.map((l) => ({
                 materialId: l.materialId,
                 presentationId: l.presentationId ?? undefined,
                 quantity: l.quantity.toString(),
-                unitPrice: l.unitPrice.toString(),
                 baseQuantity: l.baseQuantity.toString(),
               })),
             });
@@ -751,7 +883,7 @@ export async function handlerProcurement(
             include: orderInclude,
           });
           if(b.status==='ISSUED'){
-            const snapshot=await orderPresentation(tx,r,await publicOrder(r,actor,tx));
+            const snapshot=await orderPresentation(tx,r,await valuedOrder(r, tx, true));
             await audit(tx,actor,'PDF_PRESENTATION','PurchaseOrder',key,JSON.parse(JSON.stringify({...snapshot,date:new Date().toISOString()})));
           }
           await audit(tx, actor, "STATUS", "PurchaseOrder", key, {
@@ -770,17 +902,18 @@ export async function handlerProcurement(
           .object({
             notesPublic: z.boolean().optional(),
             notes: z.string().max(4000).optional(),
-            lines: z.array(commercialLine).min(1).max(500).optional(),
+            lines: z.array(orderLineSchema).min(1).max(500).optional(),
           })
           .strict(),
       );
       return ok(
         await transaction(async (tx) => {
           const o = found(
-            await tx.purchaseOrder.findUnique({ where: { id: key } }),
+            await tx.purchaseOrder.findUnique({ where: { id: key }, include: { lines: true } }),
           );
           if (o.status !== "DRAFT")
             conflict("Solo puede editarse una OC borrador");
+          let lines;
           if (b.lines) {
             uniqueLines(b.lines);
             for (const l of b.lines)
@@ -800,6 +933,7 @@ export async function handlerProcurement(
                 if (!req.lines.some((x) => x.materialId === l.materialId))
                   conflict("Material fuera del pedido");
             }
+            lines = await draftOrderLines(b.lines, false, o.lines);
             await tx.purchaseOrderLine.deleteMany({ where: { orderId: key } });
           }
           if(b.notesPublic!==undefined)await audit(tx,actor,'PDF_NOTES_VISIBILITY','PurchaseOrder',key,{notesPublic:b.notesPublic});
@@ -807,7 +941,7 @@ export async function handlerProcurement(
             where: { id: key },
             data: {
               notes: b.notes,
-              lines: b.lines ? { create: b.lines } : undefined,
+              lines: lines ? { create: lines } : undefined,
             },
             include: orderInclude,
           });
@@ -815,6 +949,46 @@ export async function handlerProcurement(
           return publicOrder(result, actor, tx);
         }),
       );
+    }
+    if (method === "PUT" && key && action === "prices" && s.length === 3) {
+      requireRoles(actor, "GERENCIA", "COMPRAS");
+      const b = await parse(request, orderPricesSchema);
+      if (new Set(b.lines.map((line) => line.orderLineId)).size !== b.lines.length)
+        conflict("Renglón repetido");
+      if (!(await schemaCapabilities()).orderPrices)
+        conflict("La base aún no admite la confirmación de precios");
+      return ok(await transaction(async (tx) => {
+        const order = found(await tx.purchaseOrder.findUnique({
+          where: { id: key },
+          include: orderInclude,
+        }), "Orden");
+        if (!["ISSUED", "PARTIALLY_RECEIVED", "RECEIVED"].includes(order.status))
+          conflict("Solo pueden actualizarse precios de una OC emitida o recibida");
+
+        const byId = new Map(order.lines.map((line) => [line.id, line]));
+        const before = [], after = [];
+        for (const { orderLineId, unitPrice } of b.lines) {
+          const line = byId.get(orderLineId);
+          if (!line) conflict("Renglón fuera de la orden");
+          const price = D(unitPrice);
+          if (line.confirmedUnitPrice?.eq(price)) continue;
+          const reference = { orderLineId, materialId: line.materialId };
+          before.push({
+            ...reference,
+            unitPrice: (line.confirmedUnitPrice ?? line.unitPrice)?.toFixed() ?? null,
+            priceStatus: priceStatus(line),
+          });
+          after.push({ ...reference, unitPrice: price.toFixed(), priceStatus: "CONFIRMED" });
+          await tx.purchaseOrderLine.update({
+            where: { id: orderLineId },
+            data: { confirmedUnitPrice: price },
+          });
+          line.confirmedUnitPrice = price;
+        }
+        if (after.length)
+          await audit(tx, actor, "CONFIRM_PRICES", "PurchaseOrder", key, { lines: after }, { lines: before });
+        return publicOrder(order, actor, tx);
+      }));
     }
     if (
       method === "PUT" &&
@@ -1030,7 +1204,7 @@ export async function handlerProcurement(
       const presentation=await db.auditLog.findFirst({where:{entityType:'PurchaseOrder',entityId:key,action:'PDF_PRESENTATION'},orderBy:{createdAt:'asc'}});
       const marker=await db.auditLog.findFirst({where:{entityType:'PurchaseOrder',entityId:key,action:'PDF_VERSION'}});
       if(presentation||o.status==='DRAFT'&&marker){
-        const snapshot=presentation?.after as OrderPresentation|null??await orderPresentation(db,o,await publicOrder(o,actor));
+        const snapshot=presentation?.after as OrderPresentation|null??await orderPresentation(db,o,await valuedOrder(o, db, true));
         return new Response(Buffer.from(await orderPdfV2(snapshot,o.status==='CANCELLED'?'CANCELLED':snapshot.status)),{headers:{'content-type':'application/pdf','content-disposition':`attachment; filename="OC-${o.number}.pdf"`}});
       }
       const vendor = found(
@@ -1073,22 +1247,20 @@ export async function handlerProcurement(
             include: { unit: true },
           }),
         );
-        const amount = policy
-          ? l.quantity
-              .mul(l.unitPrice)
-              .div(l.baseQuantity)
-              .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-          : exactOrderAmount(l);
+        const amount = orderLineAmount(l, l.unitPrice, !!policy);
         const exact = amount !== null;
         allExact = allExact && exact;
         if (amount) total = total.plus(amount);
-        write(
-          `${m.code} ${m.name} | ${l.quantity} ${m.unit.code} | precio ${l.unitPrice} por ${l.baseQuantity} | importe ${amount ? amount.toFixed() : `${l.quantity} x ${l.unitPrice} / ${l.baseQuantity} (requiere redondeo explicito)`}`,
-        );
+        const quantity = `${m.code} ${m.name} | ${l.quantity} ${m.unit.code}`;
+        write(l.unitPrice === null
+          ? `${quantity} | precio Pendiente | importe Pendiente`
+          : `${quantity} | precio ${l.unitPrice}${l.priceEstimated ? " (Estimativo)" : ""} por ${l.baseQuantity} | importe ${amount ? amount.toFixed() : `${l.quantity} x ${l.unitPrice} / ${l.baseQuantity} (requiere redondeo explicito)`}`);
       }
       write(
-        allExact
-          ? `Suma exacta de importes registrados: ${total.toFixed()} ${o.currency}`
+        o.lines.some((line) => line.unitPrice === null)
+          ? "Total pendiente de completar"
+          : allExact
+          ? `${o.lines.some((line) => line.priceEstimated) ? "Total estimativo" : "Suma exacta de importes registrados"}: ${total.toFixed()} ${o.currency}`
           : "Total sin calcular: validar politica de redondeo para las fracciones indicadas.",
       );
       if (policy)

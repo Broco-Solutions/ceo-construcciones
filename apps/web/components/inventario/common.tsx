@@ -77,18 +77,29 @@ export function LocationSelect({
   error,
   hint,
   required,
+  allowInactive = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  locations: Loc[];
+  locations: Schemas['VisibleLocation'][];
   kinds?: Loc['kind'][];
   placeholder?: string;
   error?: string;
   hint?: string;
   required?: boolean;
+  allowInactive?: boolean;
 }) {
-  return <Combobox label={label} value={value} onChange={row=>onChange(row?.value??'')} options={locations.filter(l=>!kinds||kinds.includes(l.kind)||l.id===value).map(l=>({value:l.id,label:l.name,description:KIND_LABEL[l.kind]+' · '+l.code,disabled:!l.active}))} placeholder={placeholder} error={error} hint={hint} required={required}/>;
+  const options = locations
+    .filter((location) => !kinds || kinds.includes(location.kind) || location.id === value)
+    .map((location) => ({
+      value: location.id,
+      label: location.name,
+      description: `${KIND_LABEL[location.kind]} · ${location.code}`,
+      disabled: !location.active && !allowInactive,
+    }));
+  return <Combobox label={label} value={value} onChange={(row) => onChange(row?.value ?? '')}
+    options={options} placeholder={placeholder} error={error} hint={hint} required={required} />;
 }
 
 /** Selector local de material con búsqueda por código/nombre (sin precios). */
@@ -119,11 +130,12 @@ export function InvNav() {
     { href: '/stock/movimientos', label: 'Movimientos' },
     ...(can('manageStock') ? [{ href: '/stock/reservas', label: 'Reservas' }] : []),
     { href: '/stock/alertas', label: 'Alertas de mínimos' },
+    ...(can('readTools') ? [{ href: '/herramientas', label: 'Herramientas' }] : []),
   ];
   return (
     <nav className="tabs" style={{ padding: 0 }} aria-label="Secciones de inventario">
       {items.map((i) => (
-        <Link key={i.href} href={i.href} className="tab" aria-selected={pathname === i.href} style={{ textDecoration: 'none' }}>
+        <Link key={i.href} href={i.href} className="tab" aria-selected={pathname === i.href || (i.href === '/herramientas' && pathname.startsWith('/herramientas/'))} style={{ textDecoration: 'none' }}>
           {i.label}
         </Link>
       ))}

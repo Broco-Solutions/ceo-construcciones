@@ -13,10 +13,12 @@ if (existsSync(resolve(nested, "server.js"))) {
     recursive: true,
   });
   await cp(resolve("data/pdf-v2"), resolve(nested, "data/pdf-v2"), {recursive:true});
+  await cp(resolve("data/pdf-v3"), resolve(nested, "data/pdf-v3"), { recursive: true });
   if (existsSync("public"))
     await cp(resolve("public"), resolve(nested, "public"), { recursive: true });
 } else if (existsSync(resolve(root, "server.js"))) {
   await cp(resolve("data/pdf-v2"), resolve(root, "data/pdf-v2"), {recursive:true});
+  await cp(resolve("data/pdf-v3"), resolve(root, "data/pdf-v3"), { recursive: true });
 } else {
   throw new Error("No standalone server generated");
 }

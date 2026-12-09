@@ -21,7 +21,7 @@ import {
 import { api, ApiError, type Schemas } from '@/lib/api';
 import { useAll, useApi, useMutation } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
-import { formatMoney, formatQty, formatReferenceDate } from '@/lib/format';
+import { divideMoney, formatDate, formatMoney, formatQty, formatReferenceDate } from '@/lib/format';
 import { unitSymbol } from '@/lib/units';
 import { PriceComparison } from '@/components/catalogo/PriceComparison';
 import { useNavigationBlocker } from '@/lib/navigation';
@@ -43,6 +43,32 @@ function incompleteIssues(error: unknown): CalculationIssue[] | undefined {
         (issue) => typeof issue?.lineKey === 'string' && typeof issue?.message === 'string',
       )
     : [];
+}
+
+function DollarReference({ calculation }: { calculation?: Calculation }) {
+  const quote = useApi<{ data: Schemas['BnaReference'] }>('/exchange-rates/bna');
+  const data = quote.data?.data;
+  return (
+    <div className="note small" data-testid="budget-bna-reference" aria-live="polite">
+      <strong>Referencia en dólares — BNA vendedor</strong>
+      {quote.error ? (
+        <p>No se pudo obtener la cotización de referencia del Banco Nación.</p>
+      ) : !data ? (
+        <p>Consultando cotización…</p>
+      ) : (
+        <>
+          <p>{formatMoney(data.rate, 'ARS')} por USD</p>
+          <p>Última actualización: {formatDate(data.quotedAt)}</p>
+          {calculation && (
+            <DefList items={[
+              ['Costo total aproximado', formatMoney(divideMoney(calculation.totalCost, data.rate), 'USD')],
+              ['Precio de venta aproximado', formatMoney(divideMoney(calculation.commercialTotal, data.rate), 'USD')],
+            ]} />
+          )}
+        </>
+      )}
+    </div>
+  );
 }
 
 export function BudgetEditor({ id }: { id: string }) {
@@ -704,6 +730,12 @@ export function BudgetEditor({ id }: { id: string }) {
             Los importes corresponden a esta valoración. No se realizan
             conversiones automáticas.
           </p>
+          <p className="small muted">
+            El sistema no calcula ni suma IVA. Con &apos;+ IVA&apos;, el PDF
+            muestra el importe informado y esa leyenda. Con &apos;IVA
+            incluido&apos;, mantiene el importe e indica que ya incluye el
+            impuesto.
+          </p>
           {valuation?.reviewing && (
             <div className="alert warn stack">
               <b>Revisión de costos en curso</b>
@@ -968,6 +1000,12 @@ export function BudgetEditor({ id }: { id: string }) {
                 descargarla. Si editás el borrador y volvés a emitir, se genera
                 R2 y queda disponible la R1.
               </p>
+              <p className="small muted">
+                El nuevo formato de CEO agrupa las exclusiones en &apos;El
+                presente presupuesto no incluye&apos; y el plazo, las
+                condiciones y las observaciones en &apos;Nota&apos;. Las
+                revisiones anteriores conservan su formato.
+              </p>
               <TextField
                 label="Plazo"
                 value={content.deadline}
@@ -1163,6 +1201,7 @@ export function BudgetEditor({ id }: { id: string }) {
                 </b>
               </div>
             </div>
+            {content.currency === 'ARS' && can('editBudget') && <DollarReference calculation={currentCalculation} />}
             {step !== 2 && calculation?.issues.map((i, index) => (
               <p key={index} className="small err">
                 {i.message}

@@ -8,6 +8,7 @@ import { pdfText, pdfEvidence } from "./helpers/pdf-fixture";
 const tag = randomUUID();
 const origin = process.env.APP_ORIGIN ?? "http://localhost:3001";
 let admin = "",
+  buyer = "",
   chief = "",
   chiefId = "",
   work = "",
@@ -61,7 +62,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
       )
         throw new Error("Solo PostgreSQL local aislado test");
       const passwordHash = await hashPassword(`Test-password-${tag}`);
-      for (const role of ["GERENCIA", "JEFE_OBRA"] as const) {
+      for (const role of ["GERENCIA", "JEFE_OBRA", "COMPRAS"] as const) {
         const user = await db.user.create({
           data: {
             email: `${role}-${tag}@example.test`,
@@ -80,6 +81,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
           },
         });
         if (role === "GERENCIA") admin = token;
+        else if (role === "COMPRAS") buyer = token;
         else {
           chief = token;
           chiefId = user.id;
@@ -363,6 +365,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
           currency: "ARS",
           taxBasis: "INCLUDED",
           createdById: users[0],
+          status: "ISSUED",
           lines: { create: body.lines },
         },
       });
@@ -385,6 +388,12 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
       );
       expect(legacyText).not.toContain("Suma exacta de importes registrados");
       await pdfEvidence("OC-historica-sin-politica.pdf", legacyBytes);
+      const { data: confirmed } = await success(await call(`purchase-orders/${historical.id}/prices`, "PUT", {
+        lines: [{ orderLineId: legacy.lines[0].id, unitPrice: "3" }],
+      }, buyer));
+      expect(confirmed.totalAmount).toBe("1");
+      const historicalPdf = await call(`purchase-orders/${historical.id}/pdf`);
+      expect(await pdfText(new Uint8Array(await historicalPdf.arrayBuffer()))).toBe(legacyText);
     });
     it("PDF OC V2 congela presentación, publica sólo notas autorizadas y descargar no escribe", async () => {
       const unit = await db.unit.create({
@@ -700,6 +709,134 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
         expect.objectContaining({ currency: "ARS", taxBasis: "INCLUDED", lines: [expect.objectContaining({ lineAmount: null })] }),
         expect.objectContaining({ currency: "USD", taxBasis: "EXCLUDED", lines: [expect.objectContaining({ lineAmount: "20" })] }),
       ]));
+    });
+    it("ID 04: emite y recibe con precio pendiente, confirma importes y preserva el PDF y la auditoría", async () => {
+      const unitId = (await db.material.findUniqueOrThrow({ where: { id: material } })).unitId;
+      const [estimated, free] = await Promise.all(["estimado", "cero"].map((name) =>
+        db.material.create({ data: { code: `${name}-${tag}`, name, unitId } }),
+      ));
+      const orderBody = {
+        supplierId: supplier, destinationId: location, workId: work,
+        currency: "ARS", taxBasis: "EXCLUDED",
+        lines: [
+          { materialId: material, quantity: "5", baseQuantity: "1" },
+          { materialId: estimated.id, quantity: "2", baseQuantity: "1", unitPrice: "3.25" },
+          { materialId: free.id, quantity: "1", baseQuantity: "1", unitPrice: "0" },
+        ],
+      };
+      const path = "purchase-orders";
+      const { data: draft } = await success(await call(path, "POST", orderBody, buyer, randomUUID()));
+      const orderPath = `${path}/${draft.id}`;
+      expect(draft).toMatchObject({ totalAmount: null, amountWarning: "PRICE_PENDING" });
+      expect(draft.lines).toEqual(expect.arrayContaining([
+        expect.objectContaining({ materialId: material, unitPrice: null, priceStatus: "PENDING", lineAmount: null }),
+        expect.objectContaining({ materialId: estimated.id, unitPrice: "3.25", priceStatus: "ESTIMATED", lineAmount: "6.5" }),
+        expect.objectContaining({ materialId: free.id, unitPrice: "0", priceStatus: "ESTIMATED", lineAmount: "0" }),
+      ]));
+      const { data: edited } = await success(await call(orderPath, "PATCH", {
+        lines: [{ ...orderBody.lines[0], unitPrice: null }, ...orderBody.lines.slice(1)],
+      }, buyer));
+      const pendingLine = edited.lines.find((line: { materialId: string }) => line.materialId === material).id;
+      const estimateLine = edited.lines.find((line: { materialId: string }) => line.materialId === estimated.id).id;
+      const freeLine = edited.lines.find((line: { materialId: string }) => line.materialId === free.id).id;
+      const confirm = { lines: [{ orderLineId: pendingLine, unitPrice: "8.125" }] };
+      const confirmPath = `${orderPath}/prices`;
+      expect((await call(confirmPath, "PUT", confirm, buyer)).status).toBe(409);
+      await success(await call(`${orderPath}/status`, "POST", { status: "ISSUED" }, buyer));
+      const download = async () => {
+        const response = await call(`${orderPath}/pdf`);
+        expect(response.status).toBe(200);
+        return Buffer.from(await response.arrayBuffer());
+      };
+      const originalPdf = await download();
+      const originalText = await pdfText(originalPdf);
+      expect(originalText.match(/Pendiente/g)).toHaveLength(2);
+      expect(originalText).toContain("Estimativo");
+      expect(originalText).toContain("Total pendiente de completar");
+      expect(originalText).not.toContain("ARS 6,50");
+      const receive = (quantity: string, key = randomUUID()) => call(`${orderPath}/receipts`, "POST", {
+        locationId: location, deliveryNote: `ID04-${quantity}`, lines: [{ orderLineId: pendingLine, quantity }],
+      }, chief, key);
+      const receiptKey = randomUUID();
+      const [first, replay] = await Promise.all([receive("2", receiptKey), receive("2", receiptKey)]);
+      expect((await success(first)).data.id).toBe((await success(replay)).data.id);
+      for (const [suffix, method, body] of [
+        ["/prices", "PUT", confirm], ["/history", "GET", undefined], ["/pdf", "GET", undefined],
+      ] as const)
+        expect((await call(orderPath + suffix, method, body, chief)).status).toBe(403);
+      for (const query of [orderPath, `${path}?workId=${work}`]) {
+        const { data: safe } = await success(await call(query, "GET", undefined, chief));
+        expect(JSON.stringify(safe)).not.toMatch(/unitPrice|confirmedUnitPrice|priceEstimated|priceStatus|lineAmount|totalAmount|amountWarning/);
+      }
+      expect((await call(orderPath, "PATCH", { lines: orderBody.lines }, buyer)).status).toBe(409);
+      expect((await call(confirmPath, "PUT", {
+        lines: [...confirm.lines, { orderLineId: lineId, unitPrice: "10" }],
+      }, buyer)).status).toBe(409);
+      expect((await success(await call(orderPath))).data.totalAmount).toBeNull();
+
+      const { data: partial } = await success(await call(confirmPath, "PUT", confirm, buyer));
+      expect(partial).toMatchObject({ status: "PARTIALLY_RECEIVED", totalAmount: "47.13", amountWarning: null });
+      expect(partial.lines.find((line: { id: string }) => line.id === pendingLine)).toMatchObject({
+        unitPrice: null, confirmedUnitPrice: "8.125", priceStatus: "CONFIRMED",
+        quantity: "5", receivedQuantity: "2", pendingQuantity: "3", lineAmount: "40.63",
+      });
+      expect(await download()).toEqual(originalPdf);
+      const { data: corrected } = await success(await call(confirmPath, "PUT", {
+        lines: [{ orderLineId: pendingLine, unitPrice: "9" }, { orderLineId: estimateLine, unitPrice: "4" }, { orderLineId: freeLine, unitPrice: "0" }],
+      }, buyer));
+      expect(corrected.totalAmount).toBe("53");
+      expect(corrected.lines.every((line: { priceStatus: string }) => line.priceStatus === "CONFIRMED")).toBe(true);
+      const { data: history } = await success(await call(`${orderPath}/history`));
+      const changes = history.filter((entry: { action: string }) => entry.action === "CONFIRM_PRICES");
+      expect(changes).toHaveLength(2);
+      expect(changes[0]).toMatchObject({
+        actorName: "Actor COMPRAS", createdAt: expect.any(String),
+        before: { lines: [{ orderLineId: pendingLine, unitPrice: null, priceStatus: "PENDING" }] },
+        after: { lines: [{ orderLineId: pendingLine, unitPrice: "8.125", priceStatus: "CONFIRMED" }] },
+      });
+      expect(changes[1].before.lines).toEqual(expect.arrayContaining([
+        expect.objectContaining({ orderLineId: pendingLine, unitPrice: "8.125", priceStatus: "CONFIRMED" }),
+        expect.objectContaining({ orderLineId: estimateLine, unitPrice: "3.25", priceStatus: "ESTIMATED" }),
+      ]));
+      await success(await receive("3"));
+      await success(await call(`${orderPath}/receipts`, "POST", {
+        locationId: location, deliveryNote: "ID04-final",
+        lines: [{ orderLineId: estimateLine, quantity: "2" }, { orderLineId: freeLine, quantity: "1" }],
+      }, chief, randomUUID()));
+      const { data: received } = await success(await call(confirmPath, "PUT", confirm, buyer));
+      expect(received.status).toBe("RECEIVED");
+      expect(received.lines.every((line: { pendingQuantity: string }) => line.pendingQuantity === "0")).toBe(true);
+      expect(await download()).toEqual(originalPdf);
+
+      const { data: unknown } = await success(await call(path, "POST", {
+        ...orderBody, lines: [orderBody.lines[0]],
+      }, buyer, randomUUID()));
+      await success(await call(`${path}/${unknown.id}/status`, "POST", { status: "ISSUED" }, buyer));
+      await success(await call(`${path}/${unknown.id}/receipts`, "POST", {
+        locationId: location, deliveryNote: "ID04-completa-pendiente",
+        lines: [{ orderLineId: unknown.lines[0].id, quantity: "5" }],
+      }, chief, randomUUID()));
+      expect((await success(await call(`${path}/${unknown.id}`))).data)
+        .toMatchObject({ status: "RECEIVED", totalAmount: null });
+    });
+
+    it("ID 04: exige precio en cotizaciones y conserva la correspondencia de la OC seleccionada", async () => {
+      const quote = await db.quotation.findUniqueOrThrow({ where: { id: quoteId }, include: { lines: true } });
+      const source = quote.lines[0];
+      const line = { materialId: source.materialId, quantity: "10", baseQuantity: source.baseQuantity.toFixed(), presentationId: source.presentationId };
+      expect((await call("quotations", "POST", {
+        supplierId: supplier, requestId, currency: quote.currency, taxBasis: quote.taxBasis,
+        lines: [line],
+      }, buyer)).status).toBe(422);
+      const body = {
+        supplierId: supplier, requestId, quotationId: quoteId, workId: work,
+        destinationId: location, currency: quote.currency, taxBasis: quote.taxBasis,
+      };
+      for (const invalid of [
+        line, { ...line, unitPrice: null }, { ...line, unitPrice: "0" },
+        { ...line, unitPrice: source.unitPrice.toFixed(), baseQuantity: "1", presentationId: undefined },
+      ])
+        expect((await call("purchase-orders", "POST", { ...body, lines: [invalid] }, buyer, randomUUID())).status).toBe(409);
     });
   },
 );

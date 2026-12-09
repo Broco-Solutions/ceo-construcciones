@@ -8,24 +8,26 @@ import { Button, Card, Confirm, DataTable, DefList, ErrorBox, Loading, Modal, Mo
 import { api, type Schemas } from '@/lib/api';
 import { useApi, useMutation } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
-import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
-import { AmountWarning, HistoryTimeline, LOCATION_KIND, LookupGate, ORDER_STATUS, StatusPill, TAX_BASIS, useLookups, type OrderDetail, type VisibleOrder } from '@/components/compras/common';
+import { formatDateTime, formatMoney, formatQty, parseDecimalInput } from '@/lib/format';
+import { AmountWarning, HistoryTimeline, LOCATION_KIND, LookupGate, ORDER_STATUS, OrderTotal, OrderUnitPrice, StatusPill, TAX_BASIS, useLookups, type OrderDetail, type VisibleOrder } from '@/components/compras/common';
+import { QuantityWarning } from '@/components/compras/QuantityWarning';
 import { CommercialLines, lineFrom, toCommercial, type LineDraft } from '@/components/compras/CommercialLines';
 import { ReceiptForm, ReceiptHistory, canReceive } from '@/components/compras/Receipts';
 
 const isFull = (o: VisibleOrder): o is OrderDetail => 'supplierId' in o;
 /** Renglón visible: ChiefOrder no trae precios ni importes. */
-type Line = OrderDetail['lines'][number] | (Schemas['ChiefOrderLine'] & { unitPrice?: undefined; baseQuantity?: undefined; lineAmount?: undefined });
+type PricedLine = OrderDetail['lines'][number];
+type Line = PricedLine | Schemas['ChiefOrderLine'];
 
-/** Importe del servidor; null = sin política de redondeo (nunca se calcula en JS). */
-function LineAmount({ value, currency }: { value: string | null | undefined; currency: string }) {
-  if (value === null || value === undefined)
+function LineAmount({ line, currency }: { line: PricedLine; currency: string }) {
+  if (line.priceStatus === 'PENDING') return <>Pendiente</>;
+  if (line.lineAmount === null)
     return (
       <span className="small" style={{ color: 'var(--warn)' }} data-testid="oc-line-amount-missing" title="Importe no calculado: falta definir política de redondeo (validación CEO pendiente)">
         No calculado
       </span>
     );
-  return <span data-testid="oc-line-amount">{formatMoney(value, currency)}</span>;
+  return <span data-testid="oc-line-amount">{formatMoney(line.lineAmount, currency)}</span>;
 }
 
 function Detalle() {
@@ -37,6 +39,7 @@ function Detalle() {
   const [tick, setTick] = useState(0);
   const [status, setStatus] = useState<'ISSUED' | 'CANCELLED' | null>(null);
   const [editing, setEditing] = useState(false);
+  const [updatingPrices, setUpdatingPrices] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const changeStatus = useMutation((_k: string, s: 'ISSUED' | 'CANCELLED') => api.post(`/purchase-orders/${id}/status`, { status: s }));
@@ -51,6 +54,7 @@ function Detalle() {
   const ord = o.data.data;
   const full = isFull(ord) ? ord : null;
   const manage = can('processPurchases') && !!full;
+  const canUpdatePrices = manage && ['ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(ord.status);
 
   const doStatus = async () => {
     if (!status) return;
@@ -88,6 +92,9 @@ function Detalle() {
             <Button variant="sec" onClick={() => setEditing(true)}>
               <Pencil size={16} /> Editar borrador
             </Button>
+          )}
+          {canUpdatePrices && (
+            <Button variant="sec" onClick={() => setUpdatingPrices(true)}>Actualizar precios</Button>
           )}
           {manage && ord.status === 'DRAFT' && (
             <Button onClick={() => setStatus('ISSUED')}>
@@ -138,9 +145,9 @@ function Detalle() {
               { key: 'pe', header: 'Pendiente', align: 'r', render: (l) => <span data-testid="oc-line-pending">{formatQty(l.pendingQuantity, lk.unitOf(l.materialId))}</span> },
               ...(full
                 ? [
-                    { key: 'p', header: 'Precio', align: 'r' as const, render: (l: Line) => formatMoney(l.unitPrice, full.currency) },
-                    { key: 'b', header: 'Por', align: 'r' as const, render: (l: Line) => formatQty(l.baseQuantity, lk.unitOf(l.materialId)) },
-                    { key: 'i', header: 'Importe', align: 'r' as const, render: (l: Line) => <LineAmount value={l.lineAmount} currency={full.currency} /> },
+                    { key: 'p', header: 'Precio', align: 'r' as const, render: (l: Line) => 'priceStatus' in l && <OrderUnitPrice line={l} currency={full.currency} /> },
+                    { key: 'b', header: 'Por', align: 'r' as const, render: (l: Line) => 'baseQuantity' in l && formatQty(l.baseQuantity, lk.unitOf(l.materialId)) },
+                    { key: 'i', header: 'Importe', align: 'r' as const, render: (l: Line) => 'priceStatus' in l && <LineAmount line={l} currency={full.currency} /> },
                   ]
                 : []),
             ]}
@@ -151,9 +158,9 @@ function Detalle() {
                   Cantidad {formatQty(l.quantity, lk.unitOf(l.materialId))} · recibido {formatQty(l.receivedQuantity, lk.unitOf(l.materialId))} · pendiente{' '}
                   {formatQty(l.pendingQuantity, lk.unitOf(l.materialId))}
                 </span>
-                {full && (
+                {full && 'priceStatus' in l && (
                   <span className="small muted">
-                    {formatMoney(l.unitPrice, full.currency)} por {formatQty(l.baseQuantity, lk.unitOf(l.materialId))} · importe <LineAmount value={l.lineAmount} currency={full.currency} />
+                    <OrderUnitPrice line={l} currency={full.currency} /> · base {formatQty(l.baseQuantity, lk.unitOf(l.materialId))} · importe <LineAmount line={l} currency={full.currency} />
                   </span>
                 )}
               </div>
@@ -163,14 +170,27 @@ function Detalle() {
             <div className="bd stack" style={{ gap: 8 }}>
               <AmountWarning order={full} />
               <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <span className="small muted">
+                {full.totalAmount !== null && <span className="small muted">
                   Suma de importes en la base cargada ({full.currency} · {TAX_BASIS[full.taxBasis]}). No agrega ni descuenta IVA.
-                </span>
-                <b data-testid="oc-total-amount">Total: {full.totalAmount !== null ? formatMoney(full.totalAmount, full.currency) : 'no calculado'}</b>
+                </span>}
+                <OrderTotal order={full} />
               </div>
             </div>
           )}
         </Card>
+
+        {manage && ord.workId && ord.status !== 'CANCELLED' && ord.lines.length > 0 && (
+          <QuantityWarning key={full?.updatedAt} showClear input={{
+            workId: ord.workId,
+            excludeOrderId: ord.id,
+            lines: ord.lines.map(({ materialId, quantity }) => ({
+              materialId,
+              // Prisma serializa las cantidades pequeñas de la OC en notación científica.
+              quantity: quantity.replace(/^(\d)(?:\.(\d+))?e-([78])$/i, (_, digit, fraction = '', exponent) =>
+                `0.${'0'.repeat(exponent === '7' ? 6 : 7)}${digit}${fraction}`),
+            })),
+          }} />
+        )}
 
         {receiving && canReceive(ord) && <ReceiptForm order={ord} lk={lk} onDone={() => { setReceiving(false); refresh(); }} />}
         <ReceiptHistory key={`r${tick}`} order={ord} lk={lk} />
@@ -179,6 +199,9 @@ function Detalle() {
         {can('readEconomic') && full && <HistoryTimeline key={`h${tick}`} path={`/purchase-orders/${id}/history`} statusMap={ORDER_STATUS} title="Historial de la OC" locationName={lk.locationName} />}
 
         {editing && full && <EditDraft order={full} lk={lk} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}
+        {updatingPrices && canUpdatePrices && full && (
+          <UpdatePrices order={full} lk={lk} onClose={() => setUpdatingPrices(false)} onSaved={() => { setUpdatingPrices(false); refresh(); }} />
+        )}
         <Confirm
           open={!!status}
           title={status === 'ISSUED' ? `Emitir OC-${ord.number}` : `Anular OC-${ord.number}`}
@@ -193,11 +216,54 @@ function Detalle() {
           onConfirm={doStatus}
         >
           {status === 'ISSUED'
-            ? 'La OC quedará emitida y ya no podrá editarse. Se habilita la recepción.'
+            ? 'Se habilitará la recepción y se conservará el PDF con los precios informados al emitir.'
             : 'La OC quedará anulada. No puede anularse si ya tiene recepciones.'}
         </Confirm>
       </LookupGate>
     </Page>
+  );
+}
+
+function UpdatePrices({ order, lk, onClose, onSaved }: { order: OrderDetail; lk: ReturnType<typeof useLookups>; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const save = useMutation((_k: string, body: Schemas['OrderPricesInput']) => api.put(`/purchase-orders/${order.id}/prices`, body));
+  const changes = Object.entries(values).filter(([, value]) => value.trim()).map(([orderLineId, value]) => ({
+    orderLineId,
+    unitPrice: parseDecimalInput(value),
+  }));
+  const invalid = changes.some(({ unitPrice }) => unitPrice === null || !/^\d{1,16}(\.\d{1,8})?$/.test(unitPrice));
+  const submit = async () => {
+    if (invalid || !changes.length) return;
+    const result = await save.run({ lines: changes.map(({ orderLineId, unitPrice }) => ({ orderLineId, unitPrice: unitPrice! })) });
+    if (result !== undefined) {
+      toast.success('Precios confirmados');
+      onSaved();
+    }
+  };
+  return (
+    <Modal open side title="Actualizar precios" onClose={save.pending ? () => {} : onClose}
+      footer={<>
+        <Button variant="sec" onClick={onClose} disabled={save.pending}>Cancelar</Button>
+        <Button onClick={submit} disabled={invalid || !changes.length} loading={save.pending}>Confirmar precios</Button>
+      </>}
+    >
+      <p className="hint">Completá los precios confirmados. Los campos vacíos conservan su valor actual. El PDF emitido conserva sus importes originales.</p>
+      {order.lines.map((line) => (
+        <div className="stack" key={line.id}>
+          <TextField
+            label={`Precio confirmado · ${lk.materialLabel(line.materialId)} (${order.currency})`}
+            inputMode="decimal"
+            value={values[line.id] ?? ''}
+            disabled={save.pending}
+            onChange={(e) => setValues((current) => ({ ...current, [line.id]: e.target.value }))}
+          />
+          <span className="small">Por {formatQty(line.baseQuantity, lk.unitOf(line.materialId))} · actual <OrderUnitPrice line={line} currency={order.currency} /></span>
+        </div>
+      ))}
+      {invalid && <p role="alert">Ingresá un precio válido con hasta 8 decimales.</p>}
+      <ErrorBox error={save.error} />
+    </Modal>
   );
 }
 
@@ -248,11 +314,11 @@ function EditDraft({ order, lk, onClose, onSaved }: { order: OrderDetail; lk: Re
   const [lines, setLines] = useState<LineDraft[]>(order.lines.map(lineFrom));
   const [errs, setErrs] = useState<Record<number, string>>({});
   const locked = !!order.quotationId;
-  const save = useMutation((_k: string, body: { notes?: string; notesPublic?:boolean; lines?: Schemas['CommercialLineInput'][] }) => api.patch(`/purchase-orders/${order.id}`, body));
+  const save = useMutation((_k: string, body: { notes?: string; notesPublic?:boolean; lines?: Schemas['OrderLineInput'][] }) => api.patch(`/purchase-orders/${order.id}`, body));
   const submit = async () => {
-    const body: { notes?: string; notesPublic?:boolean; lines?: Schemas['CommercialLineInput'][] } = { notes, notesPublic };
+    const body: { notes?: string; notesPublic?:boolean; lines?: Schemas['OrderLineInput'][] } = { notes, notesPublic };
     if (!locked) {
-      const v = toCommercial(lines);
+      const v = toCommercial(lines, true);
       setErrs(v.errors);
       if (!v.ok) return;
       body.lines = v.out;
@@ -280,7 +346,7 @@ function EditDraft({ order, lk, onClose, onSaved }: { order: OrderDetail; lk: Re
       {locked ? (
         <div className="note small">La OC está vinculada a una cotización seleccionada: sus renglones no se pueden modificar.</div>
       ) : (
-        <CommercialLines lines={lines} onChange={setLines} supplierId={order.supplierId} lk={lk} lockMaterials={false} errors={errs} currency={order.currency} />
+        <CommercialLines lines={lines} onChange={setLines} supplierId={order.supplierId} lk={lk} lockMaterials={false} errors={errs} currency={order.currency} optionalPrice />
       )}
       <ErrorBox error={save.error} />
     </Modal>

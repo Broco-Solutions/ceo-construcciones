@@ -271,7 +271,7 @@ async function newGeneralOrder(
   await page.getByLabel(/^Cantidad/).fill(qty);
   if (presentation) await pick(page.getByLabel('Presentación'), presentation);
   else await page.getByLabel(/^Precio por cantidad base/).fill('1');
-  await page.getByLabel(/^Precio \(ARS\)/).fill(price);
+  await page.getByLabel(/^Precio estimativo \(opcional\) \(ARS\)/).fill(price);
   await page.getByRole('button', { name: 'Revisar y crear' }).click();
   await confirmModal(page, /Confirmar|Crear/);
   await toast(page, /Orden OC-\d+ creada como borrador/);
@@ -295,7 +295,7 @@ test('OC: importes del servidor y redondeo explícito por renglón', async ({
     page.getByTestId('oc-line-amount').locator('visible=true'),
   ).toHaveText(/ARS 20,00/);
   await expect(page.getByTestId('oc-total-amount')).toHaveText(
-    /Total: ARS 20,00/,
+    /Total estimativo: ARS 20,00/,
   );
   await expect(page.getByTestId('oc-rounding-warning')).toHaveCount(0);
   await expect(page.getByTestId('oc-currency-taxbasis')).toBeVisible();
@@ -307,7 +307,7 @@ test('OC: importes del servidor y redondeo explícito por renglón', async ({
     page.getByTestId('oc-line-amount').locator('visible=true'),
   ).toHaveText(/ARS 3,33/);
   await expect(page.getByTestId('oc-total-amount')).toHaveText(
-    /Total: ARS 3,33/,
+    /Total estimativo: ARS 3,33/,
   );
   const o = await admin.get<{
     amountWarning: string | null;
@@ -348,7 +348,7 @@ test('OC: advertencia de OC existente para el mismo pedido', async ({
     );
     await chooseOption(page
       .getByLabel('Proveedor', {exact:true}), { label: 'Proveedor Demo Oeste' });
-    for (const inp of await page.getByLabel(/^Precio \(ARS\)/).all())
+    for (const inp of await page.getByLabel(/^Precio estimativo \(opcional\) \(ARS\)/).all())
       await inp.fill('100');
     for (const inp of await page.getByLabel(/^Precio por cantidad base/).all())
       if (!(await inp.inputValue())) await inp.fill('1');
@@ -375,6 +375,35 @@ test('OC: advertencia de OC existente para el mismo pedido', async ({
   expect((await admin.list(`/purchase-orders?requestId=${req.id}`)).total).toBe(
     2,
   );
+});
+
+test('OC: ID 04, creación, recepción parcial y confirmación de precio pendiente', async ({ page }) => {
+  await login(page, 'COMPRAS');
+  await newGeneralOrder(page, '3', '');
+  await expect(page.getByTestId('oc-total-amount')).toHaveText('Total pendiente de completar');
+  await expect(page.getByTestId('oc-rounding-warning')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Emitir', exact: true }).click();
+  await confirmModal(page, 'Emitir');
+  await toast(page, /emitida/);
+  await page.getByRole('button', { name: 'Recibir', exact: true }).click();
+  await page.getByLabel('N.º de remito').fill(`ID04-${SUF}`);
+  await page.getByLabel(/^Cantidad recibida de/).fill('1');
+  await page.getByRole('button', { name: 'Revisar recepción' }).click();
+  await confirmModal(page, 'Confirmar recepción');
+  await toast(page, /Recepción registrada/);
+  await expect(page.getByTestId('oc-line-pending').locator('visible=true')).toHaveText(/^2/);
+  await page.getByRole('button', { name: 'Actualizar precios', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/actual Pendiente/)).toBeVisible();
+  await dialog.getByLabel(/^Precio confirmado/).fill('12,50');
+  await dialog.getByRole('button', { name: 'Confirmar precios' }).click();
+  await toast(page, 'Precios confirmados');
+  await expect(page.getByTestId('oc-total-amount')).toHaveText('Total: ARS 37,50');
+  await expect(page.getByTestId('oc-line-pending').locator('visible=true')).toHaveText(/^2/);
+  await expect(page.getByText('Actualización de precios', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('oc-total-amount')).toBeVisible();
+  await expect(page.getByText(/ARS 12,50 · Confirmado/).locator('visible=true')).toBeVisible();
 });
 
 test('filtros del servidor y paginación con total coherente', async ({

@@ -1,17 +1,22 @@
 import { beforeAll, afterAll, describe, it, expect } from "vitest";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { pdfText, pdfEvidence } from "./helpers/pdf-fixture";
 import { db } from "../src/core/db";
 import { sessionHash } from "../src/core/auth";
 import { dispatch } from "../src/router";
-import type { EditorContent } from "../src/modules/commercial-domain";
+import {
+  calculateCommercial,
+  editorContentSchema,
+  type EditorContent,
+} from "../src/modules/commercial-domain";
 import { assertClosureContract } from "./closure-fixture";
 const enabled = process.env.RUN_INTEGRATION === "1",
   tag = randomUUID(),
   origin = process.env.APP_ORIGIN ?? "http://localhost:3000";
 const token = randomUUID().replaceAll("-", "").repeat(2);
-let workId: string,
+let actorId: string,
+  workId: string,
   clientId: string,
   unitId: string,
   categoryId: string,
@@ -66,6 +71,7 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
         role: "COMPUTO",
       },
     });
+    actorId = actor.id;
     await db.session.create({
       data: {
         tokenHash: sessionHash(token),
@@ -287,6 +293,7 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
         data(`budget-editor/${budgetId}/issue`, "POST", { revision: 6 }, key),
       ]);
     expect(a.id).toBe(b.id);
+    expect(a.snapshot.commercial.pdfTemplateVersion).toBe(3);
     expect(a.snapshot.commercialTotal).toBe("4500000.00");
     expect(a.status).toBe("REFERENCE");
     const first = Buffer.from(
@@ -295,6 +302,9 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
     expect(first.includes(Buffer.from("900000"))).toBe(false);
     await pdfEvidence("comercial-R1.pdf", first);
     const publicText = await pdfText(first);
+    expect(publicText).toContain("DESCRIPCION RUBRO / ITEM");
+    expect(publicText).toContain("$ 4.500.000,00 + IVA");
+    expect(await pdfText(previewBytes)).toContain("DESCRIPCION RUBRO / ITEM");
     const normalized = (text: string) =>
       text
         .replace(/Vista previa|R1|Página \d+ de \d+/g, "")
@@ -340,6 +350,7 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
     });
     expect(next.id).not.toBe(a.id);
     expect(next.number).toBe(2);
+    expect(next.snapshot.commercial.pdfTemplateVersion).toBe(3);
     const second = new Uint8Array(
       await (await call(`budget-issues/${next.id}/pdf`)).arrayBuffer(),
     );
@@ -363,6 +374,111 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
         data: { commercialTotal: "1" },
       }),
     ).rejects.toThrow();
+  });
+  it("una revisión V2 histórica conserva bytes y se reutiliza hasta que cambia el borrador", async () => {
+    const template = await data("budget-templates", "POST", {
+      name: `Histórico V2 sintético ${tag}`,
+      content,
+    });
+    const budget = await data("budget-editor", "POST", {
+      workId,
+      name: "Oferta sintética con antecedente V2",
+      templateId: template.id,
+    });
+    const { draft, work } = await db.budget.findUniqueOrThrow({
+      where: { id: budget.id },
+      include: { draft: true, work: { include: { client: true } } },
+    });
+    const editor = editorContentSchema.parse(draft!.content);
+    const calculation = calculateCommercial(editor);
+    const commercial = {
+      client: {
+        name: work.client!.name,
+        taxId: work.client!.taxId,
+        address: work.client!.address,
+      },
+      work: { name: work.name, address: work.address },
+      name: budget.name,
+      conditions: editor.conditions,
+      exclusions: editor.exclusions,
+      observations: editor.observations,
+      deadline: editor.deadline,
+      pdfTemplateVersion: 2,
+      nonPricedLines: [],
+    };
+    const issuedAt = new Date("2026-10-01T12:00:00.000Z");
+    const contentHash = createHash("sha256")
+      .update(JSON.stringify({ content: editor, commercial }))
+      .digest("hex");
+    const historical = await db.budgetVersion.create({
+      data: {
+        budgetId: budget.id,
+        number: 1,
+        currency: editor.currency,
+        taxBasis: editor.taxBasis,
+        precision: 2,
+        roundingMode: "HALF_UP",
+        createdById: actorId,
+        snapshot: {
+          ...calculation,
+          editorContent: editor,
+          commercial: { ...commercial, issuedAt: issuedAt.toISOString() },
+          computationId: budget.id,
+          computationName: budget.name,
+          overrides: [],
+        },
+        issue: {
+          create: {
+            contentHash,
+            issuedAt,
+            commercialTotal: calculation.commercialTotal,
+          },
+        },
+      },
+    });
+    const oldPdf = await call(`budget-issues/${historical.id}/pdf`);
+    expect(oldPdf.status).toBe(200);
+    const oldBytes = new Uint8Array(await oldPdf.arrayBuffer());
+    expect(await pdfText(oldBytes)).toContain("Precio unitario");
+    await pdfEvidence("comercial-historico-R1-v2.pdf", oldBytes);
+
+    const unchanged = await data(`budget-editor/${budget.id}/issue`, "POST", {
+      revision: draft!.revision,
+    });
+    expect(unchanged.id).toBe(historical.id);
+    expect(unchanged.issue.contentHash).toBe(contentHash);
+    expect(
+      await db.budgetVersion.count({ where: { budgetId: budget.id } }),
+    ).toBe(1);
+
+    const saved = await data(`budget-editor/${budget.id}`, "PUT", {
+      revision: draft!.revision,
+      content: { ...editor, observations: "Cambio sintético de presentación" },
+    });
+    const next = await data(`budget-editor/${budget.id}/issue`, "POST", {
+      revision: saved.revision,
+    });
+    expect(next.number).toBe(2);
+    expect(next.snapshot.commercial.pdfTemplateVersion).toBe(3);
+    const nextBytes = new Uint8Array(
+      await (await call(`budget-issues/${next.id}/pdf`)).arrayBuffer(),
+    );
+    expect(await pdfText(nextBytes)).toContain(
+      "Cambio sintético de presentación",
+    );
+    await pdfEvidence("comercial-historico-R2-v3.pdf", nextBytes);
+    expect(
+      new Uint8Array(
+        await (await call(`budget-issues/${historical.id}/pdf`)).arrayBuffer(),
+      ),
+    ).toEqual(oldBytes);
+    expect(
+      (
+        await db.budgetVersion.findUniqueOrThrow({
+          where: { id: historical.id },
+        })
+      ).snapshot,
+    ).toEqual(historical.snapshot);
   });
   it("T18: emitir otra propuesta no reemplaza la referencia existente", async () => {
     const reference = await db.budgetVersion.findFirstOrThrow({
@@ -747,7 +863,7 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
     const c = structuredClone(content);
     c.conditions =
       "Condición de ejecución, coordinación y alcance en m² y m³. ".repeat(50);
-    c.lines = Array.from({ length: 28 }, (_, i) => ({
+    c.lines = Array.from({ length: 60 }, (_, i) => ({
       ...c.lines[0],
       key: `stress-${i}`,
       name: `Partida ${i + 1}: hormigón, terminaciones y protección de superficies m²/m³ con descripción extensa y alcances detallados. `.repeat(
@@ -785,6 +901,9 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
       await (await call(`budget-issues/${r.id}/pdf`)).arrayBuffer(),
     );
     expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(5);
+    const text = await pdfText(pdf);
+    expect(text).toContain("Partida incluida de prueba · Incluida en otra partida");
+    expect(text).toContain("Partida excluida de prueba · No se cotiza");
     c.conditions = "Cambio del borrador posterior a R1";
     await data(`budget-editor/${b.id}`, "PUT", { revision: 1, content: c });
     expect(
@@ -792,18 +911,6 @@ describe.skipIf(!enabled)("presupuesto comercial real en PostgreSQL", () => {
         await (await call(`budget-issues/${r.id}/pdf`)).arrayBuffer(),
       ),
     ).toEqual(pdf);
-    if (process.env.CEO_PDF_EVIDENCE_DIR) {
-      const { mkdir, writeFile } = await import("node:fs/promises");
-      const { join } = await import("node:path");
-      await mkdir(process.env.CEO_PDF_EVIDENCE_DIR, {
-        recursive: true,
-        mode: 0o700,
-      });
-      await writeFile(
-        join(process.env.CEO_PDF_EVIDENCE_DIR, "comercial-extenso-R1.pdf"),
-        pdf,
-        { mode: 0o600 },
-      );
-    }
+    await pdfEvidence("comercial-extenso-R1.pdf", pdf);
   });
 });

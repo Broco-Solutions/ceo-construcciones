@@ -1492,6 +1492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-orders/quantity-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Comparar cantidades propuestas con el presupuesto de referencia
+         * @description Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.
+         */
+        post: operations["post__purchase_orders_quantity_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests": {
         parameters: {
             query?: never;
@@ -1748,6 +1768,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exchange-rates/bna": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar la cotización BNA Billetes vendedor
+         * @description Referencia informativa. Se consulta primero al Banco Nación y, ante una falla, a DolarApi (Ámbito Financiero).
+         */
+        get: operations["get__exchange_rates_bna"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-orders/{id}/status": {
         parameters: {
             query?: never;
@@ -1762,6 +1802,26 @@ export interface paths {
          * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
          */
         post: operations["post__purchase_orders_id_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-orders/{id}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirmar precios de una OC emitida o recibida
+         * @description Actualiza únicamente los renglones indicados, en la moneda y por la cantidad base de la OC. Registra actor, fecha y valores anteriores. Conserva la presentación comercial emitida.
+         */
+        put: operations["put__purchase_orders_id_prices"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2720,6 +2780,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar herramientas
+         * @description Jefe de Obra sólo consulta herramientas ubicadas en sus obras asignadas. Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.
+         */
+        get: operations["get__tools"];
+        put?: never;
+        /**
+         * Registrar herramienta individual
+         * @description Asigna un código HER único. Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.
+         */
+        post: operations["post__tools"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tools/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar herramienta
+         * @description Jefe de Obra recibe 404 si la herramienta está fuera de sus obras asignadas. Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.
+         */
+        get: operations["get__tools_id_"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tools/{id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar movimiento de herramienta
+         * @description Enviar la versión actual en expectedVersion. Una versión desactualizada devuelve 409 STALE_TOOL. En un traslado, omitir custodian conserva la asignación y null la limpia. En una devolución, omitirlo limpia la asignación. Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.
+         */
+        post: operations["post__tools_id_movements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tools/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar historial de herramienta
+         * @description Jefe de Obra puede consultar el historial si la ubicación actual pertenece a una obra asignada. Devuelve 503 FEATURE_NOT_ENABLED hasta aplicar la migración de herramientas.
+         */
+        get: operations["get__tools_id_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2744,6 +2888,8 @@ export interface components {
         MovementType: "INITIAL" | "RECEIPT" | "TRANSFER" | "CONSUMPTION" | "RETURN" | "ADJUSTMENT";
         /** @enum {string} */
         TaxBasis: "UNSPECIFIED" | "INCLUDED" | "EXCLUDED";
+        /** @enum {string} */
+        ToolCondition: "BUENA" | "MALA";
         User: {
             id: string;
             email: string;
@@ -2797,6 +2943,22 @@ export interface components {
             kind: components["schemas"]["LocationKind"];
             workId: string | null;
             active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ToolAsset: {
+            id: string;
+            code: string;
+            name: string;
+            brandModel: string | null;
+            serialNumber: string | null;
+            locationId: string;
+            custodian: string | null;
+            condition: components["schemas"]["ToolCondition"];
+            notes: string | null;
+            version: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -3093,8 +3255,9 @@ export interface components {
             quantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             receivedQuantity: string;
-            /** @description Decimal serializado como texto, nunca float. */
-            unitPrice: string;
+            unitPrice: string | null;
+            priceEstimated: boolean | null;
+            confirmedUnitPrice: string | null;
             /** @description Decimal serializado como texto, nunca float. */
             baseQuantity: string;
         };
@@ -3519,6 +3682,27 @@ export interface components {
             unitPrice: string;
             baseQuantity: string;
         };
+        OrderLineInput: {
+            materialId: string;
+            presentationId?: string;
+            quantity: string;
+            unitPrice?: string | null;
+            baseQuantity: string;
+        };
+        OrderPricesInput: {
+            lines: {
+                orderLineId: string;
+                unitPrice: string;
+            }[];
+        };
+        OrderQuantityCheckInput: {
+            workId: string;
+            excludeOrderId?: string;
+            lines: {
+                materialId: string;
+                quantity: string;
+            }[];
+        };
         QuotationInput: {
             supplierId: string;
             requestId?: string;
@@ -3552,7 +3736,7 @@ export interface components {
                 materialId: string;
                 presentationId?: string;
                 quantity: string;
-                unitPrice: string;
+                unitPrice?: string | null;
                 baseQuantity: string;
             }[];
         };
@@ -3886,15 +4070,18 @@ export interface components {
             quantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             receivedQuantity: string;
-            /** @description Decimal serializado como texto, nunca float. */
-            unitPrice: string;
+            unitPrice: string | null;
+            priceEstimated: boolean;
+            confirmedUnitPrice: string | null;
             /** @description Decimal serializado como texto, nunca float. */
             baseQuantity: string;
             /** @description Decimal serializado como texto, nunca float. */
             pendingQuantity: string;
             lineAmount: string | null;
+            /** @enum {string} */
+            priceStatus: "PENDING" | "ESTIMATED" | "CONFIRMED";
         };
-        /** @description OC nuevas: HALF_UP a 2 decimales por importe extendido, total como suma de líneas; precios y equivalencias originales intactos, sin agregar IVA. OC históricas sin política: importes exactos hasta 8 decimales; si no son representables, null y ROUNDING_POLICY_REQUIRED. */
+        /** @description unitPrice conserva el precio original; confirmedUnitPrice contiene la actualización posterior. lineAmount y totalAmount usan el precio vigente, con HALF_UP a 2 decimales por renglón en OC nuevas y sin agregar IVA. Si falta algún precio, totalAmount es null y amountWarning es PRICE_PENDING. Los importes históricos sin política requieren una división exacta hasta 8 decimales. */
         OrderDetail: {
             id: string;
             number: number;
@@ -3916,6 +4103,75 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             lines: components["schemas"]["OrderLineDetail"][];
+            supplier: {
+                id: string;
+                code: string;
+                name: string;
+            };
+            destination: components["schemas"]["LocationSummary"];
+            work: {
+                id: string;
+                code: string;
+                name: string;
+            } | null;
+            createdByName: string;
+            invoiceLoadedByName: string | null;
+            totalAmount: string | null;
+            amountWarning: "ROUNDING_POLICY_REQUIRED" | "PRICE_PENDING" | null;
+            notesPublic?: boolean;
+        };
+        LegacyOrderLine: {
+            id: string;
+            orderId: string;
+            materialId: string;
+            presentationId: string | null;
+            /** @description Decimal serializado como texto, nunca float. */
+            quantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            receivedQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            unitPrice: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            baseQuantity: string;
+        };
+        PreviousOrderLineDetail: {
+            id: string;
+            orderId: string;
+            materialId: string;
+            presentationId: string | null;
+            /** @description Decimal serializado como texto, nunca float. */
+            quantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            receivedQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            unitPrice: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            baseQuantity: string;
+            /** @description Decimal serializado como texto, nunca float. */
+            pendingQuantity: string;
+            lineAmount: string | null;
+        };
+        PreviousOrderDetail: {
+            id: string;
+            number: number;
+            supplierId: string;
+            workId: string | null;
+            requestId: string | null;
+            quotationId: string | null;
+            destinationId: string;
+            status: components["schemas"]["PurchaseOrderStatus"];
+            currency: string;
+            taxBasis: components["schemas"]["TaxBasis"];
+            notes: string | null;
+            invoiceNumber: string | null;
+            invoiceLoadedAt: string | null;
+            invoiceLoadedById: string | null;
+            createdById: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            lines: components["schemas"]["PreviousOrderLineDetail"][];
             supplier: {
                 id: string;
                 code: string;
@@ -3953,10 +4209,10 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-            lines: components["schemas"]["PurchaseOrderLine"][];
+            lines: components["schemas"]["LegacyOrderLine"][];
         };
-        /** @description Nueva OC devuelve OrderDetail. Una clave idempotente creada con el contrato anterior conserva LegacyOrderDetail; consultar GET /purchase-orders/{id} para descripciones/importes actuales, sin volver a crear. */
-        OrderWriteResult: components["schemas"]["OrderDetail"] | components["schemas"]["LegacyOrderDetail"];
+        /** @description Una nueva OC devuelve OrderDetail. Las claves idempotentes históricas conservan la respuesta original. Consultar GET /purchase-orders/{id} para ver el detalle vigente. */
+        OrderWriteResult: components["schemas"]["OrderDetail"] | components["schemas"]["PreviousOrderDetail"] | components["schemas"]["LegacyOrderDetail"];
         ChiefOrderLine: {
             id: string;
             materialId: string;
@@ -5549,6 +5805,45 @@ export interface components {
                 evidence: string;
             };
         };
+        OrderQuantityCheck: {
+            referenceVersionId: string | null;
+            materialDemandIncomplete: boolean;
+            warnings: {
+                materialId: string;
+                code: string;
+                name: string;
+                unit: string;
+                planned: string | null;
+                /** @description Decimal serializado como texto, nunca float. */
+                purchased: string;
+                /** @description Decimal serializado como texto, nunca float. */
+                proposed: string;
+                /** @description Decimal serializado como texto, nunca float. */
+                total: string;
+                excess: string | null;
+            }[];
+        };
+        BnaReference: {
+            /** @enum {string} */
+            currency: "USD";
+            /** @enum {string} */
+            referenceCurrency: "ARS";
+            /** @enum {string} */
+            bank: "BNA";
+            /** @enum {string} */
+            market: "BILLETES";
+            /** @enum {string} */
+            operation: "SELL";
+            /** @description Decimal serializado como texto, nunca float. */
+            rate: string;
+            /**
+             * Format: date-time
+             * @description Fecha y hora publicadas por BNA con la fuente oficial, o fecha y hora de actualización informadas por DolarApi con la fuente alternativa.
+             */
+            quotedAt: string;
+            /** @enum {string} */
+            source: "https://www.bna.com.ar/Personas" | "https://dolarapi.com/v1/ambito/dolares/bna";
+        };
         SelectionSnapshot: {
             token: string;
             rows: {
@@ -5662,6 +5957,90 @@ export interface components {
             locationCode: string;
             quantity: string;
             reason: string;
+        };
+        ToolDetail: {
+            id: string;
+            code: string;
+            name: string;
+            brandModel: string | null;
+            serialNumber: string | null;
+            locationId: string;
+            custodian: string | null;
+            condition: components["schemas"]["ToolCondition"];
+            notes: string | null;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            location: components["schemas"]["LocationSummary"];
+        };
+        ToolState: {
+            location: components["schemas"]["LocationSummary"];
+            custodian: string | null;
+            condition: components["schemas"]["ToolCondition"];
+        };
+        ToolEventState: {
+            location: components["schemas"]["LocationSummary"];
+            custodian: string | null;
+            condition: components["schemas"]["ToolCondition"];
+            observation: string | null;
+        };
+        ToolHistoryEntry: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE" | "DELIVERY" | "RETURN" | "TRANSFER" | "CONDITION_CHANGE";
+            before: components["schemas"]["ToolState"] | null;
+            after: components["schemas"]["ToolEventState"];
+            actorId: string | null;
+            actorName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ToolCreateInput: {
+            name: string;
+            brandModel?: string;
+            serialNumber?: string;
+            locationId: string;
+            custodian?: string;
+            /** @enum {string} */
+            condition: "BUENA" | "MALA";
+            notes?: string;
+        };
+        ToolMovementInput: {
+            expectedVersion: number;
+            /** @enum {string} */
+            condition?: "BUENA" | "MALA";
+            observation?: string;
+            /** @constant */
+            type: "DELIVERY";
+            locationId: string;
+            custodian: string;
+        } | {
+            expectedVersion: number;
+            /** @enum {string} */
+            condition?: "BUENA" | "MALA";
+            observation?: string;
+            /** @constant */
+            type: "RETURN";
+            locationId: string;
+            custodian?: string | null;
+        } | {
+            expectedVersion: number;
+            /** @enum {string} */
+            condition?: "BUENA" | "MALA";
+            observation?: string;
+            /** @constant */
+            type: "TRANSFER";
+            locationId: string;
+            custodian?: string | null;
+        } | {
+            expectedVersion: number;
+            /** @enum {string} */
+            condition: "BUENA" | "MALA";
+            observation?: string;
+            /** @constant */
+            type: "CONDITION_CHANGE";
         };
     };
     responses: never;
@@ -18734,6 +19113,143 @@ export interface operations {
             };
         };
     };
+    post__purchase_orders_quantity_check: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "workId": "ejemplo",
+                 *       "lines": [
+                 *         {
+                 *           "materialId": "ejemplo",
+                 *           "quantity": "1"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": components["schemas"]["OrderQuantityCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OrderQuantityCheck"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get__requests: {
         parameters: {
             query?: {
@@ -19672,7 +20188,6 @@ export interface operations {
                  *         {
                  *           "materialId": "ejemplo",
                  *           "quantity": "1",
-                 *           "unitPrice": "1",
                  *           "baseQuantity": "1"
                  *         }
                  *       ]
@@ -19934,7 +20449,7 @@ export interface operations {
                 "application/json": {
                     notesPublic?: boolean;
                     notes?: string;
-                    lines?: components["schemas"]["CommercialLineInput"][];
+                    lines?: components["schemas"]["OrderLineInput"][];
                 };
             };
         };
@@ -20813,6 +21328,127 @@ export interface operations {
             };
         };
     };
+    get__exchange_rates_bna: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BnaReference"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Ninguna de las dos fuentes permite obtener una referencia válida (BNA_REFERENCE_UNAVAILABLE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     post__purchase_orders_id_status: {
         parameters: {
             query?: never;
@@ -20834,6 +21470,144 @@ export interface operations {
                     /** @enum {string} */
                     status: "ISSUED" | "CANCELLED";
                 };
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OrderDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put__purchase_orders_id_prices: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "lines": [
+                 *         {
+                 *           "orderLineId": "ejemplo",
+                 *           "unitPrice": "1"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": components["schemas"]["OrderPricesInput"];
             };
         };
         responses: {
@@ -27920,6 +28694,657 @@ export interface operations {
                         /** @constant */
                         service: "ceo-api";
                     };
+                };
+            };
+        };
+    };
+    get__tools: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                search?: string;
+                locationId?: string;
+                condition?: components["schemas"]["ToolCondition"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ToolDetail"][];
+                        pagination: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post__tools: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Clave única por actor, alcance y evento. Repetir mismo cuerpo devuelve el resultado original; otro cuerpo produce 409. */
+                "Idempotency-Key": string;
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "name": "ejemplo",
+                 *       "locationId": "ejemplo",
+                 *       "condition": "BUENA"
+                 *     } */
+                "application/json": components["schemas"]["ToolCreateInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ToolDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get__tools_id_: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ToolDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post__tools_id_movements: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Clave única por actor, alcance y evento. Repetir mismo cuerpo devuelve el resultado original; otro cuerpo produce 409. */
+                "Idempotency-Key": string;
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "type": "DELIVERY",
+                 *       "expectedVersion": 1,
+                 *       "locationId": "ubicacion-id",
+                 *       "custodian": "Juan Pérez"
+                 *     } */
+                "application/json": components["schemas"]["ToolMovementInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ToolDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get__tools_id_history: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ToolHistoryEntry"][];
+                        pagination: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description El módulo de herramientas está pendiente de la migración autorizada (FEATURE_NOT_ENABLED). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

@@ -1,4 +1,5 @@
 import type { Tx } from "../core/db";
+import type { PurchaseOrder, PurchaseOrderLine, LocationKind } from "@prisma/client";
 import {
   documentV2,
   pdfMoney,
@@ -23,7 +24,8 @@ export type OrderPresentation = {
     unit: string;
     presentation: string;
     quantity: string;
-    unitPrice: string;
+    unitPrice: string | null;
+    priceEstimated?: boolean;
     baseQuantity: string;
     amount: string | null;
   }[];
@@ -45,19 +47,23 @@ export async function publicOrderNotes(client: Tx, id: string) {
 /** Capture only registered public values. No price lookup or economic recalculation. */
 export async function orderPresentation(
   client: Tx,
-  order: any,
-  valued: any,
+  order: PurchaseOrder & {
+    lines: PurchaseOrderLine[];
+    destination: { name: string; kind: LocationKind };
+    work: { name: string } | null;
+  },
+  valued: { lines: { lineAmount: string | null }[]; totalAmount: string | null },
 ): Promise<OrderPresentation> {
   const [supplier, materials, presentations, notesPublic] = await Promise.all([
     client.supplier.findUniqueOrThrow({ where: { id: order.supplierId } }),
     client.material.findMany({
-      where: { id: { in: order.lines.map((l: any) => l.materialId) } },
+      where: { id: { in: order.lines.map((l) => l.materialId) } },
       include: { unit: true },
     }),
     client.presentation.findMany({
       where: {
         id: {
-          in: order.lines.flatMap((l: any) =>
+          in: order.lines.flatMap((l) =>
             l.presentationId ? [l.presentationId] : [],
           ),
         },
@@ -83,20 +89,21 @@ export async function orderPresentation(
       order.destination.name +
       " · " +
       { WAREHOUSE: "Galpón", YARD: "Patio", WORK: "Obra" }[
-        order.destination.kind as "WORK"
+        order.destination.kind
       ],
     work: order.work?.name ?? null,
     notes: notesPublic ? (order.notes ?? "") : "",
-    lines: order.lines.map((l: any, i: number) => {
+    lines: order.lines.map((l, i) => {
       const m = byMaterial.get(l.materialId)!;
       return {
         name: m.name,
         code: m.code,
         unit: m.unit.symbol ?? m.unit.code,
         presentation:
-          byPresentation.get(l.presentationId)?.name ?? "Unidad base",
+          byPresentation.get(l.presentationId ?? "")?.name ?? "Unidad base",
         quantity: l.quantity.toFixed(),
-        unitPrice: l.unitPrice.toFixed(),
+        unitPrice: l.unitPrice?.toFixed() ?? null,
+        ...(l.priceEstimated ? { priceEstimated: true } : {}),
         baseQuantity: l.baseQuantity.toFixed(),
         amount: valued.lines[i].lineAmount ?? null,
       };
@@ -142,12 +149,17 @@ export async function orderPdfV2(
     snapshot.lines.map((l) => [
       `${l.code} · ${l.name}\n${l.presentation}`,
       `${pdfDecimal(l.quantity)} ${l.unit}`,
-      `${pdfUnitPrice(l.unitPrice)} / ${pdfDecimal(l.baseQuantity)} ${l.unit}`,
-      l.amount === null ? "Requiere política de redondeo" : pdfMoney(l.amount),
+      l.unitPrice === null
+        ? "Pendiente"
+        : `${pdfUnitPrice(l.unitPrice)} / ${pdfDecimal(l.baseQuantity)} ${l.unit}${l.priceEstimated ? "\nEstimativo" : ""}`,
+      l.unitPrice === null ? "Pendiente" :
+        l.amount === null ? "Requiere política de redondeo" : pdfMoney(l.amount),
     ]),
   );
   if (snapshot.total !== null)
-    doc.total("TOTAL", snapshot.total, snapshot.currency);
+    doc.total(snapshot.lines.some((line) => line.priceEstimated) ? "TOTAL ESTIMATIVO" : "TOTAL", snapshot.total, snapshot.currency);
+  else if (snapshot.lines.some((line) => line.unitPrice === null))
+    doc.paragraph("Total pendiente de completar", { strong: true });
   else
     doc.paragraph(
       "Total no comparable: revisar política de redondeo de las fracciones indicadas.",

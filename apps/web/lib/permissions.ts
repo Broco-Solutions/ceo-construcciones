@@ -29,6 +29,7 @@ export const PERMS = {
   readOrders: R('GERENCIA', 'COMPRAS', 'COMPUTO', 'JEFE_OBRA'),
   receive: R('GERENCIA', 'COMPRAS', 'JEFE_OBRA'),
   manageStock: R('GERENCIA', 'COMPRAS'), // reservas, transferencias, mínimos
+  readTools: R('GERENCIA', 'COMPRAS', 'JEFE_OBRA'),
   consume: R('GERENCIA', 'COMPRAS', 'JEFE_OBRA'), // consumo/devolución
   adjustStock: R('GERENCIA'), // inicial, ajustes, importaciones, auditoría
   reports: R('GERENCIA', 'COMPRAS', 'COMPUTO', 'JEFE_OBRA'),

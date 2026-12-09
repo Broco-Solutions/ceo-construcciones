@@ -1,5 +1,6 @@
 import type { calculateCommercial } from "./commercial-domain";
 import { commercialPdfV1, type PublicHeader } from "./commercial-pdf-v1";
+import { commercialPdfV3 } from "./commercial-pdf-v3";
 import {
   documentV2,
   pdfDecimal,
@@ -15,6 +16,8 @@ export async function commercialPdf(
   // Missing version is a legacy document. Never consult current catalogue/assets.
   if ((header.pdfTemplateVersion ?? 1) === 1)
     return commercialPdfV1(calculation, header, revision);
+  if (header.pdfTemplateVersion === 3)
+    return commercialPdfV3(calculation, header, revision);
   if (header.pdfTemplateVersion !== 2)
     throw new Error("Versión de presentación de PDF no soportada");
   const doc = await documentV2({

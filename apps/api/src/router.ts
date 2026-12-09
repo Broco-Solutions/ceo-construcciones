@@ -6,6 +6,7 @@ import { identity } from "./modules/identity";
 import { handlerCatalog } from "./modules/catalog";
 import { handlerBudgets } from "./modules/budgets";
 import { handlerInventory } from "./modules/inventory";
+import { handlerToolAssets } from "./modules/tool-assets";
 import { handlerProcurement } from "./modules/procurement";
 import { handlerExports } from "./modules/exports";
 import { handlerImports } from "./modules/imports";
@@ -18,6 +19,7 @@ import { handlerCostReferences } from "./modules/cost-references";
 import { handlerBudgetCostUpdates } from "./modules/budget-cost-updates";
 import { handlerNetNeeds } from "./modules/net-needs";
 import { handlerManagementReports } from "./modules/management-reports";
+import { handlerBnaReference } from "./modules/bna-reference";
 import { schemaCapabilities } from "./core/db";
 
 export async function dispatch(
@@ -78,11 +80,13 @@ export async function dispatch(
         handlerOrderAdministration,
         handlerReceiptDesk,
         handlerReferencePrices,
+        handlerBnaReference,
         handlerNetNeeds,
         handlerManagementReports,
         handlerCommercial,
         handlerCatalog,
         handlerBudgets,
+        handlerToolAssets,
         handlerInventoryBatches,
         handlerInventory,
         handlerProcurement,

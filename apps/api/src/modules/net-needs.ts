@@ -28,13 +28,7 @@ export async function netNeeds(actor: Actor, workId: string) {
       }
     : result;
 }
-export async function netNeedsInTransaction(tx: Tx, workId: string) {
-  if (!(await schemaCapabilities()).coverage)
-    throw new ApiError(
-      503,
-      "FEATURE_NOT_ENABLED",
-      "Las necesidades netas requieren la migración de trazabilidad de aplicación.",
-    );
+export async function materialDemandReference(tx: Tx, workId: string) {
   const reference = await tx.budgetVersion.findFirst({
     where: { budget: { workId }, status: "REFERENCE" },
     select: { id: true, snapshot: true },
@@ -45,6 +39,16 @@ export async function netNeedsInTransaction(tx: Tx, workId: string) {
     typeof reference?.snapshot === "object" &&
     (reference.snapshot as { materialDemandIncomplete?: boolean })
       .materialDemandIncomplete === true;
+  return { reference, materialDemandIncomplete };
+}
+export async function netNeedsInTransaction(tx: Tx, workId: string) {
+  if (!(await schemaCapabilities()).coverage)
+    throw new ApiError(
+      503,
+      "FEATURE_NOT_ENABLED",
+      "Las necesidades netas requieren la migración de trazabilidad de aplicación.",
+    );
+  const { reference, materialDemandIncomplete } = await materialDemandReference(tx, workId);
   const planned = reference
     ? await tx.budgetMaterial.findMany({
         where: { versionId: reference.id },

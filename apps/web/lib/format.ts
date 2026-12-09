@@ -25,6 +25,18 @@ export function formatMoney(value: string | null | undefined, currency?: string 
   return currency ? `${currency} ${v}` : v;
 }
 
+/** Equivalencia monetaria redondeada al centavo, HALF_UP. */
+export function divideMoney(amount: string, rate: string): string {
+  const [whole, fraction = ''] = amount.split('.');
+  const [rateWhole, rateFraction = ''] = rate.split('.');
+  const numerator = BigInt(whole + fraction) * 100n * 10n ** BigInt(rateFraction.length);
+  const denominator = BigInt(rateWhole + rateFraction) * 10n ** BigInt(fraction.length);
+  const absolute = numerator < 0n ? -numerator : numerator;
+  const cents = (absolute * 2n + denominator) / (denominator * 2n);
+  const sign = numerator < 0n && cents > 0n ? '-' : '';
+  return `${sign}${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
+}
+
 /** Normaliza un precio con la misma escala de 8 decimales y redondeo HALF_UP de la comparación de precios. */
 export function pricePerBaseUnit(price: string, baseQuantity: string): string | null {
   const scale = 100_000_000n;

@@ -14,7 +14,8 @@ export type CodeEntity =
   | "units"
   | "materials"
   | "locations"
-  | "apu-items";
+  | "apu-items"
+  | "tools";
 
 export const PREFIX: Record<CodeEntity, string> = {
   works: "OBR",
@@ -25,6 +26,7 @@ export const PREFIX: Record<CodeEntity, string> = {
   materials: "MAT",
   locations: "UBI",
   "apu-items": "APU",
+  tools: "HER",
 };
 
 export function numberedCode(prefix: string, value: number): string {
@@ -74,6 +76,11 @@ async function isTaken(
       }));
     case "apu-items":
       return !!(await tx.apuItem.findFirst({
+        where: { code },
+        select: { id: true },
+      }));
+    case "tools":
+      return !!(await tx.toolAsset.findUnique({
         where: { code },
         select: { id: true },
       }));

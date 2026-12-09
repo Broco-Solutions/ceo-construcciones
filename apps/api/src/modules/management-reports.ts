@@ -6,7 +6,7 @@ import { db, transaction, schemaCapabilities } from "../core/db";
 import { ApiError } from "../core/errors";
 import { D, id, paging } from "./shared";
 import { xlsxResponse } from "./exports";
-import { exactOrderAmount } from "./procurement";
+import { orderLineAmount } from "./procurement";
 
 export function argentinaInterval(from?: string, to?: string) {
   const date = z
@@ -122,6 +122,8 @@ export async function managementReport(
             quantity: true,
             receivedQuantity: true,
             unitPrice: true,
+            confirmedUnitPrice: true,
+            priceEstimated: true,
             baseQuantity: true,
             material: {
               select: {
@@ -136,14 +138,11 @@ export async function managementReport(
       orderBy: { number: "desc" },
     });
     const purchases = orders.map((order) => {
-      const amounts = order.lines.map((l) =>
-        order.amountPolicy
-          ? l.quantity
-              .mul(l.unitPrice)
-              .div(l.baseQuantity)
-              .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-          : exactOrderAmount(l),
-      );
+      const amounts = order.lines.map((line) => orderLineAmount(
+        line,
+        line.confirmedUnitPrice ?? (line.priceEstimated ? null : line.unitPrice),
+        !!order.amountPolicy,
+      ));
       const comparable = amounts.every(
         (a) => a !== null && a.decimalPlaces() <= 2,
       );
@@ -371,8 +370,7 @@ export async function handlerManagementReports(
                   r.createdAt.toISOString(),
                   r.currency,
                   r.taxBasis,
-                  r.totalAmount ??
-                    "Sin importe comparable; revisar política histórica",
+                  r.totalAmount ?? "Sin importe comparable",
                   r.lines
                     .map(
                       (l) =>
