@@ -103,7 +103,7 @@ function ApuDetail() {
               'MO directa guardada · sólo en modalidad directa',
               apu.laborCost
                 ? `${formatMoney(apu.laborCost, apu.laborCurrency)} · ${TAX_LABEL[apu.laborTaxBasis]}`
-                : `Sin importe · ${TAX_LABEL[apu.laborTaxBasis]}`,
+                : 'Pendiente',
             ],
             [
               'Estado',
@@ -128,8 +128,9 @@ function ApuDetail() {
       >
         {laborOnly ? (
           <div className="alert warn">
-            Esta actividad no consume materiales. Puede incluir mano de obra y
-            otros costos directos.
+            {apu.laborCost === null
+              ? 'No hay materiales cargados en la composición.'
+              : 'Esta actividad no consume materiales. Puede incluir mano de obra y otros costos directos.'}
           </div>
         ) : (
           <div className="tblwrap">

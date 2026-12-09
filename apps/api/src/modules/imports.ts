@@ -65,6 +65,14 @@ export const schemas = {
       minimum: nonnegative.optional(),
     })
     .strict(),
+  activities: z
+    .object({
+      externalCode: z.string().trim().min(1).max(100).optional(),
+      name: z.string().trim().min(1).max(300),
+      categoryCode: text,
+      unitCode: text,
+    })
+    .strict(),
   prices: z
     .object({
       ...common,
@@ -117,6 +125,7 @@ export const importTemplates: Record<ImportKind, string[]> = {
   suppliers: ["externalCode", "name", "taxId", "email", "phone", "address"],
   works: ["externalCode", "name", "clientCode", "address"],
   materials: ["externalCode", "name", "unitCode", "categoryCode", "minimum"],
+  activities: ["externalCode", "name", "categoryCode", "unitCode"],
   prices: [
     "externalCode",
     "materialCode",
@@ -168,6 +177,10 @@ export const officialImportColumns: Record<ImportKind, readonly OfficialColumn[]
     ["Código", "externalCode"], ["Material", "name", true], ["Unidad", "unitCode", true],
     ["Rubro", "categoryCode"], ["Stock mínimo", "minimum"],
   ],
+  activities: [
+    ["Código", "externalCode"], ["Actividad", "name", true],
+    ["Rubro", "categoryCode", true], ["Unidad", "unitCode", true],
+  ],
   prices: [
     ["Código material", "materialCode", true], ["Unidad", "unit", true],
     ["Presentación", "presentationId"], ["Precio", "price", true],
@@ -211,6 +224,11 @@ const templateContext: Record<ImportKind, { filename: string; purpose: string; r
       "Sin código | Arena fina | m³ | Albañilería | 5",
       "Sin código | Ladrillo hueco | un | Albañilería | 200",
     ],
+  },
+  activities: {
+    filename: "actividades-de-obra", purpose: "Dar de alta actividades de obra con sus costos pendientes.",
+    references: "Indicá una unidad existente por código, símbolo exacto o nombre. Usá el código de un rubro existente o su nombre. Los rubros nuevos y los códigos omitidos se generan al confirmar.",
+    examples: ["Sin código | Revoque fino | Albañilería | m²"],
   },
   prices: {
     filename: "precios", purpose: "Agregar referencias de precio al historial.",
@@ -285,6 +303,7 @@ export const kindSchema = z.enum([
   "suppliers",
   "works",
   "materials",
+  "activities",
   "prices",
   "purchase-orders",
   "initial-stock",
@@ -501,7 +520,7 @@ function resolveReference<T extends { id: string; code: string; name: string; sy
     ? unit ? "La unidad coincide con varios registros. Indicá su código exacto."
       : "El rubro coincide con varios registros. Indicá su código exacto."
     : unit ? "La unidad indicada no existe en el catálogo." : "El rubro indicado no existe en el catálogo.";
-  return { message };
+  return { message, missing: matches.length === 0 };
 }
 
 async function resolveMaterials(
@@ -572,7 +591,7 @@ export function normalizeImport(
       kind === "purchase-orders"
         ? `${row.externalCode}:${row.materialCode}`
         : JSON.stringify([automatic.has(number), row.externalCode]);
-    if (seen.has(unique))
+    if (row.externalCode !== undefined && seen.has(unique))
       errors.push({
         row: number,
         message: "Identificador duplicado dentro del archivo",
@@ -643,7 +662,67 @@ export function normalizeImport(
   return { rows, errors, sourceRows };
 }
 const importRowKey = (kind: ImportKind, code: string, automatic: boolean) =>
-  automatic ? `import-auto:materials:${code}` : `import:${kind}:${code}`;
+  automatic ? `import-auto:${kind}:${code}` : `import:${kind}:${code}`;
+
+type ActivityCategory =
+  | { status: "reuse"; id: string; code: string; name: string }
+  | { status: "create"; name: string };
+
+const activityIdentity = (name: string, category: string, unit: string) =>
+  JSON.stringify([normalizedName(name), category, unit]);
+
+async function resolveActivities(tx: Tx | typeof db, rows: Row[], sourceRows: number[]) {
+  const [units, categories, existing] = await Promise.all([
+    tx.unit.findMany({ select: { id: true, code: true, name: true, symbol: true } }),
+    tx.category.findMany({ select: { id: true, code: true, name: true } }),
+    tx.apuItem.findMany({ select: { name: true, code: true, categoryId: true, unitId: true } }),
+  ]);
+  const existingCodes = new Set(existing.map(({ code }) => code));
+  const existingActivities = new Set(existing.map(({ name, categoryId, unitId }) =>
+    activityIdentity(name, categoryId, unitId),
+  ));
+  const errors: ImportIssue[] = [];
+  const categoryPlan = new Map<string, ActivityCategory>();
+  const automatic = new Set<number>();
+  const seen = new Set<string>();
+  const references = rows.map((row, i) => {
+    const number = sourceRows[i];
+    const unit = resolveReference(units, row.unitCode, true);
+    const category = resolveReference(categories, row.categoryCode, false);
+    if (!row.externalCode) automatic.add(number);
+    else if (existingCodes.has(row.externalCode))
+      errors.push({ row: number, message: "El código de actividad ya existe." });
+    if (!unit.entry) errors.push({ row: number, message: unit.message });
+    if (!category.entry && !category.missing) {
+      errors.push({ row: number, message: category.message });
+      return null;
+    }
+    const categoryKey = category.entry?.id ?? `new:${normalizedName(row.categoryCode)}`;
+    const planned = categoryPlan.get(categoryKey) ?? (category.entry
+      ? { status: "reuse" as const, ...category.entry }
+      : { status: "create" as const, name: row.categoryCode });
+    categoryPlan.set(categoryKey, planned);
+    if (!unit.entry) return null;
+    const identity = activityIdentity(row.name, categoryKey, unit.entry.id);
+    if (seen.has(identity))
+      errors.push({ row: number, message: "Actividad duplicada en el archivo para el mismo rubro y unidad." });
+    if (existingActivities.has(identity))
+      errors.push({ row: number, message: "La actividad ya existe para el mismo rubro y unidad." });
+    seen.add(identity);
+    return { categoryKey, unitId: unit.entry.id, code: row.externalCode ?? digest(identity) };
+  });
+  const keys = references.flatMap((ref, i) => ref
+    ? [importRowKey("activities", ref.code, automatic.has(sourceRows[i]))]
+    : []);
+  const imported = new Set((await tx.idempotencyRecord.findMany({
+    where: { key: { in: keys } }, select: { key: true },
+  })).map(({ key }) => key));
+  references.forEach((ref, i) => {
+    if (ref && imported.has(importRowKey("activities", ref.code, automatic.has(sourceRows[i]))))
+      errors.push({ row: sourceRows[i], message: "Identificador externo ya importado" });
+  });
+  return { categoryPlan, references, errors, automatic };
+}
 
 async function references(
   tx: Tx | typeof db,
@@ -889,6 +968,7 @@ export async function handlerImports(
   const spanish = !!table && (input.file !== undefined ||
     (kind !== "prices" && table.columns.some((column) => labels.has(column))));
   const officialMaterials = spanish && kind === "materials";
+  const revalidate = officialMaterials || kind === "activities";
   let tabularRows: Row[] = [];
   if (table) {
     const fields = spanish ? table.columns.map((column) => labels.get(column) ?? "") : table.columns;
@@ -908,21 +988,31 @@ export async function handlerImports(
       }
     }
   }
+  const source = input.rows ?? tabularRows;
+  const activitySourceHash = kind === "activities"
+    ? digest({ source, rowNumbers: table?.rowNumbers, fileErrors })
+    : undefined;
   const prepare = async (client: Tx | typeof db) => {
     const resolved = officialMaterials
       ? await resolveMaterials(client, tabularRows, table!.rowNumbers)
       : undefined;
-    const automatic = resolved?.automatic ?? new Set<number>();
-    const batch = normalizeImport(kind, resolved?.rows ?? input.rows ?? tabularRows, table?.rowNumbers, automatic, officialMaterials);
+    const batch = normalizeImport(kind, resolved?.rows ?? source, table?.rowNumbers, resolved?.automatic, officialMaterials);
+    const activities = kind === "activities"
+      ? await resolveActivities(client, batch.rows, batch.sourceRows)
+      : undefined;
     return {
-      ...batch, automatic, identities: resolved?.identities,
-      errors: [...fileErrors, ...(resolved?.errors ?? []), ...batch.errors],
+      ...batch,
+      automatic: activities?.automatic ?? resolved?.automatic ?? new Set<number>(),
+      identities: resolved?.identities,
+      activities,
+      errors: [...fileErrors, ...(resolved?.errors ?? []), ...batch.errors, ...(activities?.errors ?? [])],
     };
   };
-  const normalized = await prepare(db);
+  // A commit that revalidates references can replay before consulting the catalog.
+  const normalized = action === "preview" || !revalidate ? await prepare(db) : undefined;
   if (
     kind === "prices" &&
-    normalized.rows.some((r) => r.price === "0") &&
+    normalized?.rows.some((r) => r.price === "0") &&
     !(await schemaCapabilities()).coverage
   )
     throw new ApiError(
@@ -932,30 +1022,42 @@ export async function handlerImports(
     );
   const review = kind === "prices" && input.reviewPrices === true;
   const previewBaseline =
-    review && action === "preview"
+    review && normalized && action === "preview"
       ? await priceBaseline(db, normalized.rows)
       : null;
   const baselineHash = previewBaseline?.hash ?? input.baselineHash;
-  const batchHash = (batch: typeof normalized) => digest({
+  const batchHash = (batch: Awaited<ReturnType<typeof prepare>>) => digest({
     kind,
     rows: batch.rows,
     ...(officialMaterials ? {
       automatic: batch.sourceRows.map((number) => batch.automatic.has(number)),
       references: batch.identities,
     } : {}),
+    ...(batch.activities ? {
+      source: activitySourceHash,
+      references: batch.activities.references,
+      categoryPlan: [...batch.activities.categoryPlan],
+    } : {}),
     ...(review ? { baselineHash } : {}),
   });
-  const hash = batchHash(normalized);
-  if (action === "preview") {
+  const hash = normalized && batchHash(normalized);
+  if (action === "preview" && normalized) {
     const errors = [
       ...normalized.errors,
-      ...(await references(db, kind, normalized.rows, normalized.sourceRows, normalized.automatic, officialMaterials)),
+      ...(normalized.activities ? [] : await references(db, kind, normalized.rows, normalized.sourceRows, normalized.automatic, officialMaterials)),
     ];
     return ok({
       valid: errors.length === 0,
       rowCount: input.rows?.length ?? tabularRows.length,
       errors,
       confirmationHash: hash,
+      ...(normalized.activities ? {
+        categoryPlan: [...normalized.activities.categoryPlan.values()].map((category) =>
+          category.status === "reuse"
+            ? { status: category.status, name: category.name, code: category.code }
+            : category,
+        ),
+      } : {}),
       ...(table ? {
         table: {
           columns: spanish ? table.columns : table.columns.map((field) =>
@@ -986,13 +1088,13 @@ export async function handlerImports(
     });
   }
   const confirmationHash = input.confirmationHash;
-  if (!confirmationHash || (!officialMaterials && confirmationHash !== hash))
+  if (!confirmationHash || (!revalidate && confirmationHash !== hash))
     throw new ApiError(
       409,
       "PREVIEW_REQUIRED",
       "La confirmación debe coincidir con el hash de previsualización",
     );
-  if (!officialMaterials && normalized.errors.length)
+  if (!revalidate && normalized?.errors.length)
     throw new ApiError(
       422,
       "IMPORT_INVALID",
@@ -1003,12 +1105,12 @@ export async function handlerImports(
     actor,
     `import:${kind}`,
     request.headers.get("idempotency-key") || "",
-    officialMaterials
-      ? { hash: confirmationHash, source: digest({ tabularRows, fileErrors }) }
+    revalidate
+      ? { hash: confirmationHash, source: activitySourceHash ?? digest({ tabularRows, fileErrors }) }
       : { hash },
     async (tx) => {
       // Replays use the same file content even when a catalog alias has since changed.
-      const batch = officialMaterials ? await prepare(tx) : normalized;
+      const batch = normalized ?? await prepare(tx);
       const { rows, sourceRows, automatic } = batch;
       if (batchHash(batch) !== confirmationHash)
         throw new ApiError(409, "PREVIEW_REQUIRED", "Las referencias cambiaron. Revisá el archivo nuevamente antes de confirmar.");
@@ -1023,7 +1125,7 @@ export async function handlerImports(
           "PRICE_PREVIEW_STALE",
           "Los precios o sus referencias cambiaron. Revisá nuevamente las diferencias antes de confirmar.",
         );
-      const errors = await references(tx, kind, rows, sourceRows, automatic, officialMaterials);
+      const errors = batch.activities ? [] : await references(tx, kind, rows, sourceRows, automatic, officialMaterials);
       if (errors.length)
         throw new ApiError(
           422,
@@ -1032,18 +1134,32 @@ export async function handlerImports(
           errors,
         );
       const created: string[] = [];
-      const grouped = new Map<string, { code: string; auto: boolean; group: Row[] }>();
+      const categoryIds = new Map<string, string>();
+      for (const [key, category] of batch.activities?.categoryPlan ?? []) {
+        const id = category.status === "reuse" ? category.id : (await tx.category.create({
+          data: { name: category.name, code: await reserveAutoCode(tx, "categories") },
+          select: { id: true },
+        })).id;
+        categoryIds.set(key, id);
+      }
+      const grouped = new Map<string, {
+        code: string; auto: boolean; group: Row[]; activity?: { categoryId: string; unitId: string };
+      }>();
       for (const [index, row] of rows.entries()) {
-        const code = row.externalCode;
         const auto = automatic.has(sourceRows[index]);
+        const ref = batch.activities?.references[index];
+        const activity = ref ? { categoryId: categoryIds.get(ref.categoryKey)!, unitId: ref.unitId } : undefined;
+        const code = auto && activity
+          ? digest(activityIdentity(row.name, activity.categoryId, activity.unitId))
+          : row.externalCode;
         const key = importRowKey(kind, code, auto);
         const existing = grouped.get(key);
         if (existing) existing.group.push(row);
-        else grouped.set(key, { code, auto, group: [row] });
+        else grouped.set(key, { code, auto, group: [row], activity });
       }
-      // Explicit material codes are visible to the counter's collision check within this transaction.
+      // Insert explicit codes first so the counters can skip them.
       const ordered = [...grouped.entries()].sort(([, a], [, b]) => Number(a.auto) - Number(b.auto));
-      for (const [rowKey, { code, auto, group }] of ordered) {
+      for (const [rowKey, { code, auto, group, activity }] of ordered) {
         const r = group[0];
         let entityId = "";
         if (kind === "clients") {
@@ -1116,6 +1232,15 @@ export async function handlerImports(
               },
             })
           ).id;
+        } else if (activity) {
+          entityId = (await tx.apuItem.create({
+            data: {
+              ...activity,
+              code: auto ? await reserveAutoCode(tx, "apu-items") : code,
+              name: r.name,
+            },
+            select: { id: true },
+          })).id;
         } else if (kind === "prices") {
           const material = await tx.material.findUniqueOrThrow({
             where: { code: r.materialCode },
@@ -1220,6 +1345,7 @@ export async function handlerImports(
         rows: rows.length,
         entities: created.length,
         hash: confirmationHash,
+        ...(batch.activities ? { categoryIds: [...categoryIds.values()] } : {}),
       });
       return {
         importedRows: rows.length,

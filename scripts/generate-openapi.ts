@@ -2453,6 +2453,14 @@ for (const [kind, rowSchema] of Object.entries(importSchemas)) {
           columns: arr(str),
           rows: arr(obj({ row: integer, values: arr(str), automaticCode: bool }, ["row", "values"])),
         }),
+        ...(kind === "activities" ? {
+          categoryPlan: arr({
+            oneOf: [
+              obj({ status: { const: "reuse" }, name: str, code: str }),
+              obj({ status: { const: "create" }, name: str }),
+            ],
+          }),
+        } : {}),
         baselineHash: str,
         normalizedRows: arr(row),
         differences: arr(

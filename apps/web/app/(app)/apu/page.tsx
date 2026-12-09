@@ -48,8 +48,11 @@ function ApuList() {
     categoryId: categoryId || undefined, search: entityId ? undefined : search || undefined, id:entityId||undefined, active:active||undefined,
   });
   const edit = can('editBudget');
-  const labor = (a: Schemas['ApuDetail']) =>
-    a.referenceCost ? (a.referenceCost.laborCost === null ? 'Pendiente' : formatMoney(a.referenceCost.laborCost, a.referenceCost.currency)) : a.laborCost ? formatMoney(a.laborCost, a.laborCurrency) : '—';
+  const labor = (a: Schemas['ApuDetail']) => {
+    const amount = a.referenceCost ? a.referenceCost.laborCost : a.laborCost;
+    const currency = a.referenceCost ? a.referenceCost.currency : a.laborCurrency;
+    return amount === null ? 'Pendiente' : formatMoney(amount, currency);
+  };
   return (
     <Page
       title="Actividades de obra"
@@ -138,7 +141,12 @@ function ApuList() {
                 },
                 {
                   key: 'cost', header: 'Costo por unidad', align: 'r',
-                  render: (r) => r.referenceCost ? (r.referenceCost.totalUnitCost === null ? 'Datos por revisar' : formatMoney(r.referenceCost.totalUnitCost, r.referenceCost.currency)) : 'Ver composición',
+                  render: ({ referenceCost, laborCost }) => {
+                    if (!referenceCost) return laborCost === null ? 'Pendiente' : 'Ver composición';
+                    return referenceCost.totalUnitCost === null
+                      ? 'Datos por revisar'
+                      : formatMoney(referenceCost.totalUnitCost, referenceCost.currency);
+                  },
                 },
                 {
                   key: 'st',

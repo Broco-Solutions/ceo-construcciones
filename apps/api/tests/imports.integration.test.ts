@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Role } from "@prisma/client";
 import { db } from "../src/core/db";
 import { handlerImports, importTemplates, type ImportKind } from "../src/modules/imports";
+import { handlerBudgets } from "../src/modules/budgets";
 const enabled = process.env.RUN_INTEGRATION === "1";
 const suffix = randomUUID();
 let actor: { id: string; role: typeof Role.GERENCIA };
@@ -406,6 +407,7 @@ const officialHeaders: Record<ImportKind, string[]> = {
   works: ["Código", "Nombre de obra", "Código de cliente", "Dirección"],
   suppliers: ["Código", "Nombre o razón social", "CUIT", "Email", "Teléfono", "Dirección"],
   materials: ["Código", "Material", "Unidad", "Rubro", "Stock mínimo"],
+  activities: ["Código", "Actividad", "Rubro", "Unidad"],
   prices: ["Código material", "Unidad", "Presentación", "Precio"],
   "purchase-orders": ["Código de OC", "Código de proveedor", "Código de obra", "Código de destino", "Código material", "Cantidad", "Precio unitario", "Moneda", "Base impositiva", "Observaciones"],
   "initial-stock": ["Código de registro", "Código material", "Código de ubicación", "Cantidad", "Motivo"],
@@ -460,7 +462,7 @@ describe.skipIf(!enabled)("plantillas oficiales y confirmación con PostgreSQL",
     expect(await (await template(kind, false)).text()).toBe(importTemplates[kind].join(",") + "\r\n");
   });
 
-  it.each(["xlsx", "csv", "csv ;", "técnico"] as const)("previsualiza y confirma los seis tipos administrativos en %s", async (format) => {
+  it.each(["xlsx", "csv", "csv ;", "técnico"] as const)("previsualiza y confirma los tipos administrativos en %s", async (format) => {
     const tag = `${format.length}-${format[0]}-${suffix}`;
     const code = (prefix: string) => `${prefix}-${tag}`;
     const kg = await db.unit.findFirstOrThrow({ where: { symbol: "kg" } });
@@ -470,6 +472,7 @@ describe.skipIf(!enabled)("plantillas oficiales y confirmación con PostgreSQL",
       works: [[code("W"), "Obra sintética", code("C"), ""], [code("W2"), "Obra sin cliente", "", ""]],
       suppliers: [[code("S"), "Proveedor sintético", "", "", "000432", ""]],
       materials: [[code("M"), code("Cemento"), kg.code, "", ""], [code("M2"), code("Cal"), kg.code, "", 2]],
+      activities: [["", code("Revoque"), code("Rubro"), kg.code]],
       "purchase-orders": [
         [code("OC"), code("S"), "", location.code, code("M"), 2, format === "xlsx" ? 7210.5 : "7.210,50", "ARS", "Sin IVA", ""],
         [code("OC"), code("S"), "", location.code, code("M2"), 5, "11.12345678", "ARS", "Sin IVA", ""],
@@ -528,6 +531,138 @@ describe.skipIf(!enabled)("plantillas oficiales y confirmación con PostgreSQL",
       csv: `Código de registro,Código material,Código de ubicación,Cantidad,Motivo\nOTRO,${code("M")},${location.code},1,Recuento`,
     });
     expect(repeated.errors).toEqual([expect.objectContaining({ row: 1, message: expect.stringContaining("ya tiene movimientos") })]);
+  });
+
+  it("confirma 146 actividades XLSX sin costos, reutiliza rubros y preserva el lote en reintentos", async () => {
+    const kg = await db.unit.findUniqueOrThrow({ where: { code: "UNI-007" } });
+    const otherUnit = await db.unit.create({
+      data: { code: `UN-${suffix}`, name: `Unidad ${suffix}`, symbol: `otro-${suffix}` },
+    });
+    const reused = await db.category.create({
+      data: { code: `RUB-ALT-${suffix}`, name: `Existente ${suffix}` },
+    });
+    const newName = `Nuevo ${suffix}`;
+    const counters = await db.codeCounter.findMany({
+      where: { entity: { in: ["apu-items", "categories"] } }, orderBy: { entity: "asc" },
+    });
+    const nextCode = `APU-${String(counters[0].lastValue + 1).padStart(3, "0")}`;
+    const { book, sheet } = await loadTemplate("activities");
+    const homonym = `Revoque ${suffix}`;
+    sheet.addRows([
+      [nextCode, homonym, reused.code, kg.code],
+      ["", homonym, reused.name.toUpperCase(), otherUnit.symbol],
+      ["", homonym, newName, kg.code],
+      ...Array.from({ length: 143 }, (_, i) => ["", `Actividad ${i} ${suffix}`, newName.toUpperCase(), kg.code]),
+    ]);
+    const payload = await workbookPayload(book);
+    const [before, materials, suppliers] = await Promise.all([
+      db.apuItem.count(), db.material.count(), db.supplier.count(),
+    ]);
+    const preview = await run("activities", "preview", payload);
+    expect(preview).toMatchObject({
+      valid: true, rowCount: 146, errors: [],
+      categoryPlan: [{ status: "reuse", name: reused.name, code: reused.code }, { status: "create", name: newName }],
+    });
+    expect(preview.table.rows[0].automaticCode).toBeUndefined();
+    expect(preview.table.rows[1].automaticCode).toBe(true);
+    expect(await db.apuItem.count()).toBe(before);
+    expect(await db.category.count({ where: { name: newName } })).toBe(0);
+    expect(await db.codeCounter.findMany({
+      where: { entity: { in: ["apu-items", "categories"] } }, orderBy: { entity: "asc" },
+    })).toEqual(counters);
+
+    const body = { ...payload, confirmationHash: preview.confirmationHash };
+    const key = `activities-${suffix}`;
+    const result = await run("activities", "commit", body, key);
+    expect(result.importedRows).toBe(146);
+    expect(new Set(result.createdIds).size).toBe(146);
+    const activities = await db.apuItem.findMany({
+      where: { id: { in: result.createdIds } }, include: { components: true, referenceCosting: true },
+    });
+    const newCategory = await db.category.findUniqueOrThrow({
+      where: { id: activities.find(({ categoryId }) => categoryId !== reused.id)!.categoryId },
+    });
+    expect(newCategory).toMatchObject({ name: newName, code: expect.stringMatching(/^RUB-\d+$/) });
+    expect(activities.filter(({ categoryId }) => categoryId === newCategory.id)).toHaveLength(144);
+    expect(activities.filter(({ name }) => name === homonym)).toHaveLength(3);
+    expect(new Set(activities.map(({ code }) => code)).size).toBe(146);
+    expect(activities.find(({ code }) => code === nextCode)).toMatchObject({ name: homonym, categoryId: reused.id });
+    for (const activity of activities) {
+      expect(activity).toMatchObject({
+        laborCost: null, directCost: null, laborCurrency: null, components: [], referenceCosting: null,
+      });
+    }
+    const calculate = ["apu-items", result.createdIds[0], "calculate"];
+    await expect(handlerBudgets(new Request(`http://localhost/api/v1/${calculate.join("/")}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        currency: "ARS", taxBasis: "UNSPECIFIED", roundingBoundary: "EXTENDED_LINE_COMPONENTS",
+        precision: 2, roundingMode: "HALF_UP", prices: [],
+      }),
+    }), actor, calculate)).rejects.toMatchObject({ code: "INCOMPARABLE_LABOR" });
+    expect(await run("activities", "commit", body, key)).toEqual(result);
+    expect(await db.apuItem.count()).toBe(before + 146);
+    expect(await db.material.count()).toBe(materials);
+    expect(await db.supplier.count()).toBe(suppliers);
+    expect(await db.auditLog.count({ where: { action: "IMPORT", entityType: "activities", entityId: preview.confirmationHash, actorId: actor.id } })).toBe(1);
+    const repeated = await run("activities", "preview", payload);
+    expect(repeated.valid).toBe(false);
+    expect(repeated.errors).toContainEqual({ row: 1, message: "La actividad ya existe para el mismo rubro y unidad." });
+    await expect(run("activities", "commit", { ...payload, confirmationHash: repeated.confirmationHash }, key + "-other"))
+      .rejects.toMatchObject({ code: "IMPORT_INVALID" });
+  });
+
+  it("rechaza unidades desconocidas o ambiguas, rubros ambiguos y duplicados por referencias equivalentes", async () => {
+    const kg = await db.unit.findUniqueOrThrow({ where: { code: "UNI-007" } });
+    const alias = `unidad-ambigua-${suffix}`;
+    const category = `Rubro ambiguo ${suffix}`;
+    await db.unit.createMany({ data: [1, 2].map((i) => ({ code: `UNI-${i}-${suffix}`, name: `Unidad ${i}`, symbol: alias })) });
+    await db.category.createMany({ data: [1, 2].map((i) => ({ code: `RUB-${i}-${suffix}`, name: category })) });
+    const newName = `Inválido ${suffix}`;
+    const rows = [
+      { name: "Revoque", categoryCode: newName, unitCode: "no-existe" },
+      { name: "Revoque", categoryCode: newName, unitCode: alias },
+      { name: "Revoque", categoryCode: category, unitCode: kg.code },
+      { name: "Revoque", categoryCode: newName, unitCode: kg.code },
+      { externalCode: `OTRO-${suffix}`, name: " REVOQUE ", categoryCode: newName.toLowerCase(), unitCode: kg.name },
+    ];
+    const preview = await run("activities", "preview", { rows });
+    expect(preview.errors).toEqual([
+      { row: 1, message: "La unidad indicada no existe en el catálogo." },
+      { row: 2, message: "La unidad coincide con varios registros. Indicá su código exacto." },
+      { row: 3, message: "El rubro coincide con varios registros. Indicá su código exacto." },
+      { row: 5, message: "Actividad duplicada en el archivo para el mismo rubro y unidad." },
+    ]);
+    await expect(run("activities", "commit", { rows, confirmationHash: preview.confirmationHash }, `invalid-${suffix}`))
+      .rejects.toMatchObject({ code: "IMPORT_INVALID" });
+    expect(await db.category.count({ where: { name: newName } })).toBe(0);
+  });
+
+  it("revalida las unidades y el plan de rubros al confirmar, y evita duplicados en confirmaciones concurrentes", async () => {
+    const unit = await db.unit.create({ data: { code: `U-STALE-${suffix}`, name: `Unidad original ${suffix}` } });
+    const categoryCode = `Rubro concurrente ${suffix}`;
+    const name = `Actividad concurrente ${suffix}`;
+    const rows = [{ name, categoryCode, unitCode: unit.name }];
+    const preview = await run("activities", "preview", { rows });
+    await db.unit.update({ where: { id: unit.id }, data: { name: `Unidad nueva ${suffix}` } });
+    await expect(run("activities", "commit", { rows, confirmationHash: preview.confirmationHash }, `stale-${suffix}`))
+      .rejects.toMatchObject({ code: "PREVIEW_REQUIRED" });
+    expect(await db.category.count({ where: { name: categoryCode } })).toBe(0);
+    expect(await db.apuItem.count({ where: { name } })).toBe(0);
+    rows[0].unitCode = unit.code;
+    const current = await run("activities", "preview", { rows });
+    const body = { rows, confirmationHash: current.confirmationHash };
+    const results = await Promise.allSettled([
+      run("activities", "commit", body, `first-${suffix}`),
+      run("activities", "commit", body, `second-${suffix}`),
+    ]);
+    expect(results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: "fulfilled", value: expect.objectContaining({ importedRows: 1 }) }),
+      expect.objectContaining({ status: "rejected", reason: expect.objectContaining({ code: "PREVIEW_REQUIRED" }) }),
+    ]));
+    expect(await db.category.count({ where: { name: categoryCode } })).toBe(1);
+    expect(await db.apuItem.count({ where: { name } })).toBe(1);
   });
 
   it("resuelve kg con código distinto, rubro y código automático después del explícito, con replay sin incrementar", async () => {

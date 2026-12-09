@@ -126,8 +126,9 @@ export function ActivityReferenceCosts({
         </div>
       ) : (
         <p>
-          Mano de obra directa. Podés vincular referencias para calcular su
-          costo sin sumar ambos importes.
+          {item.laborCost === null
+            ? 'Costo por unidad pendiente. Cargá los importes o vinculá las referencias para calcularlo.'
+            : 'Mano de obra directa. Podés vincular referencias para calcular su costo sin sumar ambos importes.'}
         </p>
       )}
     </Card>

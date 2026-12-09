@@ -369,3 +369,13 @@ Los tres modos de `CEO_Verificar_Local.sh` quedaron bloqueados por Docker Deskto
 Con el código final pasaron ambos typechecks y builds. Playwright aprobó 2/2 casos específicos de importación con API, Web y PostgreSQL reales, incluyendo revisión a 1440, 1280 y 390 px. La primera corrida Playwright amplia obtuvo 118/120. La preparación del caso nuevo de precios se corrigió y el recorrido específico pasó al repetirlo. Sigue el timeout de `closure.spec.ts:299`, que busca el valor `template` en el selector Empezar desde de Presupuestos, donde ese valor no está disponible en la versión base.
 
 Cambios locales sin stage y sin PR. La verificación técnica usa datos sintéticos y la validación operativa de CEO sigue pendiente. [Recorrido de importación y plantillas](PRUEBAS-MANUALES-ETAPA-1.md#importaciones-excel-y-csv-55).
+
+## 09/12/2026 · ID 02 · Importación de actividades de obra
+
+Codex agregó la plantilla de Actividades de obra en Administración → Importaciones y exportaciones, en `main` local. La vista previa muestra los rubros a reutilizar y crear. El importador resuelve unidades del catálogo y detecta duplicados por nombre normalizado, rubro y unidad. También rechaza códigos explícitos repetidos o ya usados. La confirmación revalida las referencias y guarda actividades, rubros faltantes y auditoría en una transacción. Las actividades importadas quedan con costos pendientes, y el alta manual sigue exigiendo mano de obra.
+
+La prueba de integración confirmó 146 actividades sintéticas en PostgreSQL 18 aislado, incluidas actividades homónimas de distinto rubro o unidad. Verificó unidades inválidas, referencias que cambian entre revisión y confirmación, concurrencia, reintentos y rechazo del cálculo con mano de obra pendiente. OpenAPI y los tipos web se regeneraron.
+
+Suite API con integración, 262 pruebas aprobadas. Corrida final de importaciones y contrato, 52 aprobadas, incluidas en el alcance de la suite. Runtime, 3 aprobadas incluido el healthcheck. Web, 64 aprobadas. Playwright, 3/3 en `importaciones.spec.ts`, con importación y visualización del costo pendiente y revisión a 390 px. Ambos builds y typechecks aprobados.
+
+El punto 5.5 sigue pendiente de validación operativa de CEO. Cambios locales sin PR ni publicación. [Checklist](CHECKLIST-V1-ETAPA-1.md) · [Recorrido de verificación](PRUEBAS-MANUALES-ETAPA-1.md#importaciones-excel-y-csv-55).

@@ -24,6 +24,7 @@ type Kind =
   | 'works'
   | 'suppliers'
   | 'materials'
+  | 'activities'
   | 'prices'
   | 'purchase-orders'
   | 'initial-stock';
@@ -43,6 +44,11 @@ const KINDS: { key: Kind; label: string; dep: string }[] = [
     key: 'materials',
     label: 'Materiales',
     dep: 'Requiere una unidad del catálogo. El rubro es opcional.',
+  },
+  {
+    key: 'activities',
+    label: 'Actividades de obra',
+    dep: 'Requiere unidades del catálogo. Los rubros faltantes se crean al confirmar y los costos quedan pendientes.',
   },
   {
     key: 'prices',
@@ -70,7 +76,7 @@ const EXPORTS: { path: string; label: string }[] = [
 ];
 
 type Preview =
-  operations['post__imports_materials_preview']['responses'][200]['content']['application/json']['data'];
+  operations['post__imports_activities_preview']['responses'][200]['content']['application/json']['data'];
 type ImportFile = { csv: string } | { file: { name: string; base64: string } };
 type Result =
   operations['post__imports_materials_commit']['responses'][201]['content']['application/json']['data'];
@@ -307,6 +313,20 @@ function ImportKind({
             </Button>
           </div>
           {!preview.valid && <div className="note">Corregí las filas indicadas y volvé a cargar el archivo.</div>}
+          {!!preview.categoryPlan?.length && (
+            <div className="note small">
+              <b>Rubros de la importación</b>
+              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                {preview.categoryPlan.map((category) => (
+                  <li key={category.status === 'reuse' ? category.code : category.name}>
+                    {category.name} {category.status === 'reuse'
+                      ? `(${category.code}) · Se reutilizará`
+                      : '· Se creará al confirmar'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {preview.table && (
             <div className="tblwrap" style={{ maxHeight: '55vh', overflow: 'auto' }}>
               <table className="t">

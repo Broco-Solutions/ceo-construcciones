@@ -34,7 +34,7 @@ test('Administración carga XLSX directo, cancela, conserva la última revisión
   const order = page.getByRole('heading', { name: 'Orden recomendado de carga', exact: true });
   const tabs = page.getByRole('tab');
   const orderList = page.locator('section').filter({ has: order }).getByRole('listitem');
-  const kinds = ['Clientes', 'Obras históricas', 'Proveedores', 'Materiales', 'Precios', 'OC abiertas', 'Stock inicial'];
+  const kinds = ['Clientes', 'Obras históricas', 'Proveedores', 'Materiales', 'Actividades de obra', 'Precios', 'OC abiertas', 'Stock inicial'];
 
   await expect(page.getByRole('tab', { name: 'Obras históricas', exact: true })).toHaveAttribute('aria-selected', 'true');
   for (const width of [390, 1440]) {
@@ -128,6 +128,62 @@ test('Administración carga XLSX directo, cancela, conserva la última revisión
     });
     await expect(page.getByTestId('import-commit-result')).toContainText(/1 filas? importadas?/);
     expect((await admin.list(`/materials?search=${encodeURIComponent(material)}`)).total).toBe(1);
+  } finally {
+    await admin.dispose();
+  }
+});
+
+test('Actividades confirma el plan de rubros y muestra costos pendientes en el catálogo', async ({ page }) => {
+  const admin = await apiAs('GERENCIA');
+  const tag = uid();
+  const activity = `Revoque de prueba ${tag}`;
+  const categoryName = `Rubro nuevo ${tag}`;
+  const reused = await admin.send('POST', '/categories', { code: `RUB-${tag}`, name: `Rubro existente ${tag}` });
+  const activityQuery = `/apu-items?search=${encodeURIComponent(activity)}`;
+  const categoryQuery = `/categories?search=${encodeURIComponent(categoryName)}`;
+  try {
+    await login(page, 'GERENCIA');
+    await page.goto('/admin/importaciones');
+    await page.getByRole('tab', { name: 'Actividades de obra', exact: true }).click();
+    const book = await downloadTemplate(page, 'actividades-de-obra');
+    const sheet = book.getWorksheet('Datos')!;
+    expect((sheet.getRow(1).values as string[]).slice(1)).toEqual(['Código', 'Actividad', 'Rubro', 'Unidad']);
+    const first = sheet.addRow(['', activity, reused.code, 'unidad inexistente']);
+    sheet.addRow(['', `Pintura de prueba ${tag}`, categoryName, 'kg']);
+    const confirm = page.getByRole('button', { name: 'Confirmar importación', exact: true });
+    await uploadXlsx(page, book, 'actividades-con-error.xlsx');
+    await expect(page.getByText('La unidad indicada no existe en el catálogo.', { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    first.getCell(4).value = 'kg';
+    await uploadXlsx(page, book, 'actividades.xlsx');
+    await page.setViewportSize({ width: 390, height: 850 });
+    await expect(page.getByText(`${reused.name} (${reused.code}) · Se reutilizará`)).toBeVisible();
+    await expect(page.getByText(`${categoryName} · Se creará al confirmar`)).toBeVisible();
+    await expect.poll(() => page.evaluate(() =>
+      document.documentElement.scrollWidth - window.innerWidth,
+    )).toBeLessThanOrEqual(1);
+    expect((await admin.list(activityQuery)).total).toBe(0);
+    expect((await admin.list(categoryQuery)).total).toBe(0);
+
+    await confirm.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Importar', exact: true }).click();
+    await expect(page.getByTestId('import-commit-result')).toContainText('2 filas importadas');
+    const { data, total } = await admin.list(activityQuery);
+    expect(total).toBe(1);
+    expect(data[0]).toMatchObject({ laborCost: null, directCost: null, categoryId: reused.id, components: [] });
+    expect((await admin.list(categoryQuery)).total).toBe(1);
+
+    await uploadXlsx(page, book, 'actividades.xlsx');
+    await expect(page.getByText('La actividad ya existe para el mismo rubro y unidad.', { exact: false })).toHaveCount(2);
+    await expect(confirm).toBeDisabled();
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto('/apu');
+    await page.getByRole('combobox', { name: 'Buscar actividad por ítem, descripción o código' }).fill(activity);
+    const imported = page.getByRole('row').filter({ hasText: activity });
+    await expect(imported.getByRole('cell', { name: 'Pendiente', exact: true })).toBeVisible();
+    await imported.click();
+    await expect(page.getByText('Costo por unidad pendiente.', { exact: false })).toBeVisible();
+    await expect(page.getByText('No hay materiales cargados en la composición.', { exact: true })).toBeVisible();
   } finally {
     await admin.dispose();
   }

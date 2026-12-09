@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inputSchema, normalizeImport, parseCsv, readCsv } from "../src/modules/imports";
+import { itemSchema } from "../src/modules/budgets";
 
 describe("plantillas de importación controladas", () => {
   it("lee comillas escapadas, CRLF y texto multilineal sin inventar números", () => {
@@ -146,4 +147,23 @@ it("exige una sola entrada y traduce problemas de campos y columnas", () => {
   expect(normalizeImport("clients", [{ nombre: "Ejemplo" }]).errors[0].message).toContain(
     "El archivo contiene columnas que no corresponden a la plantilla.",
   );
+});
+
+it("admite actividades sin código ni costos y conserva la mano de obra requerida en el alta manual", () => {
+  const row = { name: "Revoque", categoryCode: "Albañilería", unitCode: "m²" };
+  const normalized = normalizeImport("activities", [row, { ...row, unitCode: "un" }]);
+  expect(normalized.errors).toEqual([]);
+  expect(normalized.rows).toEqual([row, { ...row, unitCode: "un" }]);
+  expect(normalizeImport("activities", [{ ...row, laborCost: "0" }]).errors).toEqual([
+    { row: 1, message: "El archivo contiene columnas que no corresponden a la plantilla." },
+  ]);
+  expect(normalizeImport("activities", [{ name: row.name }], [7]).errors).toEqual([
+    { row: 7, message: "Falta indicar el rubro. Falta indicar la unidad de medida." },
+  ]);
+  const manual = {
+    name: row.name, categoryId: "category", unitId: "unit", components: [],
+    laborCurrency: "ARS", laborTaxBasis: "UNSPECIFIED",
+  };
+  expect(itemSchema.safeParse(manual).success).toBe(false);
+  expect(itemSchema.safeParse({ ...manual, laborCost: "0" }).success).toBe(true);
 });

@@ -76,3 +76,7 @@ El incremento posterior a PR13 incorpora catálogos BASE y referencias materiale
 ## Hito posterior: demo online (05/11/2026)
 
 Con autorización productiva acotada posterior, respaldo puntual verificado, esquema ampliado y carga BASE/DG/PR15 quedaron habilitados en el dominio existente. Matriz de evidencia y separación entre demostración, datos históricos y aceptación: [DEMO-ONLINE.md](DEMO-ONLINE.md). Los cierres exclusivamente locales anteriores no se reinterpretan como ejecuciones productivas. Resultado del candidato: API 195 + 3 runtime, web 52, E2E 73; smoke real de cinco perfiles, PDF y circuito DEMO. Sin cambios de infraestructura ni aceptación del piloto implícita.
+
+## 09/12/2026 · ID 02 · Importación de actividades de obra
+
+Avance técnico local del punto 5.5. Con la plantilla de Actividades de obra se verificó un lote sintético de 146 filas en PostgreSQL, con rubros nuevos y reutilizados, auditoría y costos pendientes. La validación operativa con CEO sigue pendiente. [Carga y evidencia](ESTADO-PROYECTO.md#09122026--id-02--importación-de-actividades-de-obra).
