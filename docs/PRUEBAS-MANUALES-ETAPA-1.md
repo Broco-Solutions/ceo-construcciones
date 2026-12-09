@@ -189,14 +189,24 @@ La migración aditiva de herramientas es `20261201000100_tool_assets`. La habili
 2. Comprobar el costo y el precio de venta aproximados en USD, con redondeo al centavo. Comparar moneda, recargo e IVA con los valores en ARS y verificar que el PDF conserve sólo los datos del cliente.
 3. Simular una respuesta 503 del endpoint. Confirmar el aviso y guardar, previsualizar y emitir. Verificar que consultar la cotización no agrega revisiones y que las previas conservan su PDF. En un presupuesto en USD, verificar que se omite la sección.
 4. Confirmar que Compras, Jefe de Obra y Administración restringida reciben 403 al solicitar la cotización con sus sesiones.
+5. En la próxima validación autorizada en preproducción, repetir la consulta con Gerencia o Cómputo. Si devuelve 503, correlacionar la hora del pedido con `bna_reference_failed` en Railway y anotar `reason`, `phase` y `status` cuando esté presente. La caché de fallas agrupa las consultas durante un minuto. El 09/12/2026 la fuente y la API local respondieron 200 con ARS 1.645,00 y fecha publicada 04/12/2026, 17:03 de Argentina. La causa de los 503 de preproducción sigue pendiente.
 
 ## ID 09 · Advertencia de cantidades de OC (3.12 y 4.4)
 
-1. Preparar una obra con una revisión de referencia de 100 kg y una OC emitida por 80 kg. Como Compras o Gerencia, revisar una OC nueva de 30 kg. A 390 y 360 px, comprobar previsto 100, comprado anteriormente 80, propuesto 30, total 110 y exceso 10 kg.
+### Pedidos de materiales
+
+1. Preparar una obra de prueba con una revisión de referencia de 100 kg. Como Jefe de Obra asignado, solicitar 150 kg. Comprobar el aviso junto al material y el exceso de 50 kg en «Revisá y confirmá» y «Enviar pedido». Confirmar que se creó un único pedido y que se mostraron sólo cantidades.
+2. Con una cobertura previa de 80 kg, revisar 30 kg y verificar el previsto de 100 kg, cubierto de 80 kg, faltante de 20 kg y exceso de 10 kg. Volver a Materiales, editar a 20 kg y luego a 10,5 kg y confirmar que ambas cantidades quedan dentro del faltante. Probar 20,00000001 kg y comprobar un exceso de 0,00000001 kg.
+3. Cambiar a una obra sin referencia. Verificar el mensaje de consulta pendiente y luego el de falta de referencia. Repetir con una referencia incompleta y simular un fallo de necesidades. Confirmar que se puede avanzar y enviar en todos los casos.
+
+### Órdenes de compra
+
+1. Preparar una obra con una revisión de referencia de 100 kg y una OC emitida por 80 kg. Como Compras o Gerencia, revisar una OC nueva de 30 kg. Comprobar previsto 100, comprado anteriormente 80, propuesto 30, total 110 y exceso 10 kg.
 2. Confirmar y emitir. En el detalle, verificar que la OC se cuenta una sola vez y que se mantiene el precio pendiente cuando se dejó vacío. Anularla y comprobar que desaparece el aviso del detalle. Revisar que el PDF de proveedor conserva su presentación.
 3. Comparar con 20 kg propuestos y verificar que el total de 100 kg queda dentro de lo previsto. Repetir con una recepción parcial y otra completa de la OC previa, un borrador ajeno y una OC anulada. La comparación cuenta la cantidad ordenada una vez por cada OC vigente.
 4. Probar una obra sin referencia, un material sin previsto en una referencia completa, una referencia con composiciones incompletas y una compra general. Cambiar la referencia y volver a consultar. Simular un fallo de la comparación y confirmar que el alta y la emisión siguen disponibles.
 5. Como Jefe de Obra, abrir una OC accesible de una obra asignada y comprobar la ausencia del control de cantidades y de importes. La consulta de comparación debe devolver 403 para ese perfil, Cómputo y Administración restringida.
+6. Repetir la revisión de pedidos y de OC a 1440, 1280, 390 y 360 px. Comprobar que el aviso, los datos de cantidad y la acción de confirmación queden accesibles y que no haya desplazamiento horizontal.
 
 La aceptación operativa de los ID 08 y 09 corresponde a CEO.
 

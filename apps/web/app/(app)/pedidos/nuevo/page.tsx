@@ -30,7 +30,7 @@ import {
 import { api, fieldErrors, type Schemas } from '@/lib/api';
 import { useMutation, useApi } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
-import { dateInputToIso, formatDate, formatQty } from '@/lib/format';
+import { compareDecimal, dateInputToIso, formatDate, formatQty } from '@/lib/format';
 import {
   LookupGate,
   QtyInput,
@@ -40,6 +40,19 @@ import {
 import { usePlanned, type PlannedRow } from '@/components/compras/usePlanned';
 
 const STEPS = ['Obra', 'Rubro', 'Materiales', 'Fecha', 'Confirmar'] as const;
+const INCOMPLETE_DEMAND = 'El presupuesto de referencia contiene suministros sin composición de materiales verificada. Los faltantes mostrados son orientativos; revisá esas partidas antes de completar el abastecimiento.';
+const NEEDS_UNAVAILABLE = 'No se pudo verificar el faltante de materiales. Podés continuar con el pedido.';
+
+function requestedExcess(quantity: string, remaining: string) {
+  const [whole, fraction = ''] = quantity.split('.');
+  const [remainingWhole, remainingFraction = ''] = remaining.split('.');
+  const places = Math.max(fraction.length, remainingFraction.length);
+  const requested = BigInt(whole + fraction.padEnd(places, '0'));
+  const suggested = BigInt(remainingWhole + remainingFraction.padEnd(places, '0'));
+  const scale = 10n ** BigInt(places);
+  const excess = requested - suggested;
+  return places === 0 ? String(excess) : `${excess / scale}.${String(excess % scale).padStart(places, '0')}`;
+}
 
 function NuevoPedido() {
   const sp = useSearchParams();
@@ -100,6 +113,56 @@ function NuevoPedido() {
   const lines = entered
     .filter(([, v]) => positiveQty(v))
     .map(([materialId, v]) => ({ materialId, quantity: positiveQty(v)! }));
+  const workNeeds = !needs.loading && !needs.error && needs.data?.data.workId === workId
+    ? needs.data.data : undefined;
+  const needsByMaterial = new Map(workNeeds?.rows.map((row) => [row.materialId, row]));
+  const excesses = lines.flatMap(({ materialId, quantity }) => {
+    const row = needsByMaterial.get(materialId);
+    if (row?.remaining == null || row.planned == null || compareDecimal(quantity, row.remaining) <= 0)
+      return [];
+    return [{ ...row, planned: row.planned, remaining: row.remaining, quantity, excess: requestedExcess(quantity, row.remaining) }];
+  });
+  const excessIds = new Set(excesses.map(({ materialId }) => materialId));
+  const comparisonMissingRows = lines.some(({ materialId }) => {
+    const row = needsByMaterial.get(materialId);
+    return row?.remaining == null || row.planned == null;
+  });
+  const comparison = (
+    <div aria-live="polite">
+      {needs.loading || (!needs.error && !workNeeds) ? (
+        <p className="small muted">Verificando cantidades contra el presupuesto…</p>
+      ) : needs.error ? (
+        <p className="note small">{NEEDS_UNAVAILABLE}</p>
+      ) : !workNeeds?.referenceVersionId ? (
+        <p className="note small">Esta obra no tiene un presupuesto de referencia para comparar las cantidades.</p>
+      ) : (
+        <div className="stack">
+          {workNeeds.materialDemandIncomplete && <p className="alert warn">{INCOMPLETE_DEMAND}</p>}
+          {comparisonMissingRows && <p className="note small">{NEEDS_UNAVAILABLE}</p>}
+          {excesses.length > 0 ? (
+            <div className="alert warn stack" data-testid="request-quantity-warning">
+              <strong>Atención: estás solicitando más materiales de los necesarios según el presupuesto de referencia.</strong>
+              {excesses.map(({ materialId, name, unit, planned, covered, remaining, quantity, excess }) => (
+                <div key={materialId}>
+                  <strong>{name}</strong>
+                  <DefList items={[
+                    ['Previsto en la obra', formatQty(planned, unit)],
+                    ['Cubierto', formatQty(covered, unit)],
+                    ['Faltante sugerido', formatQty(remaining, unit)],
+                    ['Solicitado en este pedido', formatQty(quantity, unit)],
+                    ['Exceso respecto del faltante sugerido', formatQty(excess, unit)],
+                  ]} />
+                </div>
+              ))}
+              <p className="small">Podés continuar con el pedido. Esta advertencia es informativa.</p>
+            </div>
+          ) : !workNeeds.materialDemandIncomplete && !comparisonMissingRows && lines.length > 0 ? (
+            <p className="small muted">Las cantidades solicitadas están dentro de los faltantes sugeridos.</p>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
 
   const create = useMutation((key: string, body: Schemas['RequestInput']) =>
     api.post<{ data: Schemas['RequestDetail'] }>('/requests', body, {
@@ -220,7 +283,7 @@ function NuevoPedido() {
                   categoryName={lk.categoryName(categoryId)}
                 />
               ) : null}
-              {needs.data?.data.referenceVersionId && (
+              {workNeeds?.referenceVersionId && (
                 <>
                   <Button
                     variant="sec"
@@ -228,17 +291,16 @@ function NuevoPedido() {
                       const ids = new Set(catMaterials.map((m) => m.id));
                       setQty(
                         Object.fromEntries(
-                          needs
-                            .data!.data.rows.filter(
+                          workNeeds.rows.filter(
                               (r) =>
                                 ids.has(r.materialId) &&
                                 r.remaining !== null &&
-                                Number(r.remaining) > 0,
+                                compareDecimal(r.remaining, '0') > 0,
                             )
                             .map((r) => [r.materialId, r.remaining!]),
                         ),
                       );
-                      setCoverageHash(needs.data!.data.coverageHash);
+                      setCoverageHash(workNeeds.coverageHash);
                     }}
                   >
                     Usar faltantes sugeridos
@@ -251,14 +313,7 @@ function NuevoPedido() {
                 </>
               )}
               <ErrorBox error={needs.error} onRetry={needs.reload} />
-              {needs.data?.data.materialDemandIncomplete && (
-                <p className="alert warn">
-                  El presupuesto de referencia contiene suministros sin
-                  composición de materiales verificada. Los faltantes mostrados
-                  son orientativos; revisá esas partidas antes de completar el
-                  abastecimiento.
-                </p>
-              )}
+              {workNeeds?.materialDemandIncomplete && <p className="alert warn">{INCOMPLETE_DEMAND}</p>}
               <div className="small muted">
                 Las cantidades son editables. Podés pedir más de lo previsto,
                 con advertencia y trazabilidad.
@@ -273,9 +328,7 @@ function NuevoPedido() {
                     const unit = m.unit;
                     const p = planned.plannedFor(m.id, categoryId)?.quantity;
                     const bad = invalid.includes(m.id);
-                    const need = needs.data?.data.rows.find(
-                      (r) => r.materialId === m.id,
-                    );
+                    const need = needsByMaterial.get(m.id);
                     return (
                       <div key={m.id} className="cmp-line">
                         <div className="nm">
@@ -301,14 +354,11 @@ function NuevoPedido() {
                               {w}
                             </span>
                           ))}
-                          {need?.remaining !== null &&
-                            need?.remaining !== undefined &&
-                            Number(qty[m.id] ?? 0) > Number(need.remaining) && (
-                              <span className="small err">
-                                La cantidad supera el faltante sugerido. Podés
-                                continuar.
-                              </span>
-                            )}
+                          {excessIds.has(m.id) && (
+                            <p className="alert warn" role="status">
+                              La cantidad solicitada supera el faltante sugerido. Podés continuar.
+                            </p>
+                          )}
                           {bad && (
                             <span
                               className="err"
@@ -362,6 +412,7 @@ function NuevoPedido() {
         {step === 4 && (
           <Card title="Revisá y confirmá">
             <div className="stack">
+              {comparison}
               <DefList
                 items={[
                   ['Obra', lk.workName(workId)],
@@ -441,8 +492,10 @@ function NuevoPedido() {
           onClose={() => setConfirm(false)}
           onConfirm={submit}
         >
-          Se enviará a Compras un pedido de {lines.length} materiales para{' '}
-          {lk.workName(workId)}.
+          <div className="stack">
+            {comparison}
+            <p>Se enviará a Compras un pedido de {lines.length} materiales para {lk.workName(workId)}.</p>
+          </div>
         </Confirm>
       </LookupGate>
     </Page>

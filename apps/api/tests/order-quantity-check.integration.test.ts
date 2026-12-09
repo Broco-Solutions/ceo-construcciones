@@ -67,6 +67,9 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")("Comparación de cantidades
     expect(await check(workId, "80")).toEqual({
       referenceVersionId: revision.id, materialDemandIncomplete: false, warnings: [],
     });
+    expect((await check(workId, "150")).warnings).toMatchObject([
+      { materialId, planned: "100", purchased: "0", proposed: "150", total: "150", excess: "50" },
+    ]);
 
     await order(workId, "200"); // Borrador de otra OC.
     const cancelled = await order(workId, "200");

@@ -42,8 +42,8 @@ function QuantityResult({ request, showClear }: { request: string; showClear: bo
         <p className="note small">La comparación es orientativa porque faltan composiciones verificadas en el presupuesto de referencia.</p>
       )}
       {result.warnings.length > 0 && (
-        <div className="note stack" data-testid="oc-quantity-warning">
-          <strong>{exceeds ? 'Atención: estás superando lo previsto en el presupuesto' : 'Materiales fuera del presupuesto de referencia'}</strong>
+        <div className="alert warn stack" data-testid="oc-quantity-warning">
+          <strong>{exceeds ? 'Atención: estás superando lo previsto en el presupuesto.' : 'Materiales fuera del presupuesto de referencia'}</strong>
           {result.warnings.map((item) => (
             <div key={item.materialId}>
               <strong>{item.code} · {item.name}</strong>
