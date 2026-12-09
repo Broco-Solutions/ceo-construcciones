@@ -46,13 +46,13 @@ const bnaScenarios = [
   {
     label: 'oficial', mobileWidth: 390,
     source: 'https://www.bna.com.ar/Personas', rate: '800.00', quotedAt: '2026-11-28T17:01:00-03:00',
-    sourceLabel: 'Fuente: Banco Nación — Billetes', dateLabel: 'Cotización: 28/11/2026',
+    dateLabel: 'Última actualización: 28/11/2026',
     displayRate: 'ARS 800,00 por USD', cost: 'USD 2,50', sale: 'USD 3,75',
   },
   {
     label: 'alternativa', mobileWidth: 390,
     source: 'https://dolarapi.com/v1/ambito/dolares/bna', rate: '640.00', quotedAt: '2026-11-27T20:01:00.000Z',
-    sourceLabel: 'Fuente: DolarApi (Ámbito Financiero)', dateLabel: 'Última actualización informada: 27/11/2026',
+    dateLabel: 'Última actualización: 27/11/2026',
     displayRate: 'ARS 640,00 por USD', cost: 'USD 3,13', sale: 'USD 4,69',
   },
   { label: 'no disponible', mobileWidth: 360, source: null },
@@ -83,8 +83,8 @@ for (const scenario of bnaScenarios) {
         await expect(internal).toContainText('Referencia en dólares — BNA vendedor');
         if (scenario.source) {
           await expect(internal).toContainText(scenario.displayRate);
-          await expect(internal).toContainText(scenario.sourceLabel);
           await expect(internal).toContainText(scenario.dateLabel);
+          await expect(internal).not.toContainText(/Fuente:|Banco Nación — Billetes|DolarApi|Ámbito Financiero/);
           await expect(internal).toContainText(scenario.cost);
           await expect(internal).toContainText(scenario.sale);
           await expect(internal).not.toContainText(unavailable);

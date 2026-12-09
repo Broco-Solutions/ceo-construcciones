@@ -48,7 +48,6 @@ function incompleteIssues(error: unknown): CalculationIssue[] | undefined {
 function DollarReference({ calculation }: { calculation?: Calculation }) {
   const quote = useApi<{ data: Schemas['BnaReference'] }>('/exchange-rates/bna');
   const data = quote.data?.data;
-  const official = data?.source === 'https://www.bna.com.ar/Personas';
   return (
     <div className="note small" data-testid="budget-bna-reference" aria-live="polite">
       <strong>Referencia en dólares — BNA vendedor</strong>
@@ -59,9 +58,7 @@ function DollarReference({ calculation }: { calculation?: Calculation }) {
       ) : (
         <>
           <p>{formatMoney(data.rate, 'ARS')} por USD</p>
-          <p>Fuente: {official ? 'Banco Nación — Billetes' : 'DolarApi (Ámbito Financiero)'}<br />
-            {official ? 'Cotización' : 'Última actualización informada'}: {formatDate(data.quotedAt)}
-          </p>
+          <p>Última actualización: {formatDate(data.quotedAt)}</p>
           {calculation && (
             <DefList items={[
               ['Costo total aproximado', formatMoney(divideMoney(calculation.totalCost, data.rate), 'USD')],
