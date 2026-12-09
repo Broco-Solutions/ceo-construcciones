@@ -149,11 +149,31 @@ it("exige una sola entrada y traduce problemas de campos y columnas", () => {
   );
 });
 
+it("valida rubros con código opcional y compara nombres normalizados", () => {
+  const result = normalizeImport("categories", [
+    { name: "  Tareas preliminares  ", externalCode: "  000-RuB " },
+    { name: "Movimiento de suelo", externalCode: " " },
+    { name: "TAREAS PRELIMINARES", externalCode: "OTRO" },
+    { name: "Excavación", externalCode: "  000-RuB " },
+    { externalCode: "RUB-SIN-NOMBRE" },
+  ]);
+  expect(result.rows.slice(0, 2)).toEqual([
+    { name: "Tareas preliminares", externalCode: "  000-RuB " },
+    { name: "Movimiento de suelo" },
+  ]);
+  expect(result.errors).toEqual([
+    { row: 3, message: "Nombre de rubro duplicado dentro del archivo." },
+    { row: 4, message: "Identificador duplicado dentro del archivo" },
+    { row: 5, message: "Falta indicar el nombre." },
+  ]);
+});
+
 it("admite actividades sin código ni costos y conserva la mano de obra requerida en el alta manual", () => {
   const row = { name: "Revoque", categoryCode: "Albañilería", unitCode: "m²" };
-  const normalized = normalizeImport("activities", [row, { ...row, unitCode: "un" }]);
+  const explicit = { ...row, unitCode: "un", externalCode: "  Apu-001 " };
+  const normalized = normalizeImport("activities", [row, explicit]);
   expect(normalized.errors).toEqual([]);
-  expect(normalized.rows).toEqual([row, { ...row, unitCode: "un" }]);
+  expect(normalized.rows).toEqual([row, explicit]);
   expect(normalizeImport("activities", [{ ...row, laborCost: "0" }]).errors).toEqual([
     { row: 1, message: "El archivo contiene columnas que no corresponden a la plantilla." },
   ]);

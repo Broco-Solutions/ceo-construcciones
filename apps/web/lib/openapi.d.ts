@@ -2520,6 +2520,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/categories/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plantilla de importación de categories
+         * @description Sin parámetro, descarga CSV con encabezados técnicos. Con format=xlsx, devuelve la plantilla oficial con hojas Datos y Contexto.
+         */
+        get: operations["get__imports_categories_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/categories/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validar categories sin escribir
+         * @description Admite exactamente una entrada: rows JSON, csv técnico con coma o CSV en español con coma o punto y coma (hasta 1,5 MB), o file XLSX base64 (1 MB, 20 MB expandidos, 100 columnas, sin macros ni enlaces activos). Hasta 1000 filas de datos. La primera fila de datos es la número 1. Para archivos devuelve datos originales y errores por fila. La revisión no escribe datos.
+         */
+        post: operations["post__imports_categories_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/categories/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Importar categories atómicamente
+         * @description Requiere confirmationHash del preview para los mismos datos y baselineHash cuando se revisan diferencias de precios. Revalida referencias y duplicados en una transacción. Si hay errores, rechaza el lote completo.
+         */
+        post: operations["post__imports_categories_commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/materials/template": {
         parameters: {
             query?: never;
@@ -5976,6 +6036,10 @@ export interface components {
             name: string;
             clientCode?: string;
             address?: string;
+        };
+        Import_categories_Row: {
+            externalCode?: string;
+            name: string;
         };
         Import_materials_Row: {
             externalCode: string;
@@ -26775,6 +26839,462 @@ export interface operations {
             };
         };
     };
+    get__imports_categories_template: {
+        parameters: {
+            query?: {
+                format?: "xlsx" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post__imports_categories_preview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "rows": [
+                 *         {
+                 *           "name": "ejemplo"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": {
+                    rows?: components["schemas"]["Import_categories_Row"][];
+                    csv?: string;
+                    file?: components["schemas"]["PriceFileInput"];
+                    confirmationHash?: string;
+                    reviewPrices?: boolean;
+                    baselineHash?: string;
+                } & (unknown | unknown | unknown);
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            valid: boolean;
+                            rowCount: number;
+                            errors: {
+                                row: number;
+                                message: string;
+                            }[];
+                            confirmationHash: string;
+                            table?: {
+                                columns: string[];
+                                rows: {
+                                    row: number;
+                                    values: string[];
+                                    automaticCode?: boolean;
+                                }[];
+                            };
+                            baselineHash?: string;
+                            normalizedRows?: components["schemas"]["Import_categories_Row"][];
+                            differences?: {
+                                row: number;
+                                materialCode: string;
+                                previous: {
+                                    id: string;
+                                    materialId: string;
+                                    supplierId: string | null;
+                                    presentationId: string | null;
+                                    /** @description Decimal serializado como texto, nunca float. */
+                                    price: string;
+                                    /** @description Decimal serializado como texto, nunca float. */
+                                    baseQuantity: string;
+                                    currency: string;
+                                    taxBasis: components["schemas"]["TaxBasis"];
+                                    /** Format: date-time */
+                                    effectiveAt: string;
+                                } | null;
+                                /** @description Decimal serializado como texto, nunca float. */
+                                newPrice: string;
+                                /** @description Decimal serializado como texto, nunca float. */
+                                baseQuantity: string;
+                                currency: string;
+                                taxBasis: components["schemas"]["TaxBasis"];
+                                effectiveAt: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post__imports_categories_commit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Clave única por actor, alcance y evento. Repetir mismo cuerpo devuelve el resultado original; otro cuerpo produce 409. */
+                "Idempotency-Key": string;
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "confirmationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 *       "rows": [
+                 *         {
+                 *           "name": "ejemplo"
+                 *         }
+                 *       ]
+                 *     } */
+                "application/json": {
+                    rows?: components["schemas"]["Import_categories_Row"][];
+                    csv?: string;
+                    file?: components["schemas"]["PriceFileInput"];
+                    confirmationHash: string;
+                    reviewPrices?: boolean;
+                    baselineHash?: string;
+                } & (unknown | unknown | unknown);
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            importedRows: number;
+                            createdIds: string[];
+                            confirmationHash: string;
+                        };
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Configuración Origin faltante */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get__imports_materials_template: {
         parameters: {
             query?: {
@@ -27412,16 +27932,12 @@ export interface operations {
                                     automaticCode?: boolean;
                                 }[];
                             };
-                            categoryPlan?: ({
+                            categoryPlan?: {
                                 /** @constant */
                                 status: "reuse";
                                 name: string;
                                 code: string;
-                            } | {
-                                /** @constant */
-                                status: "create";
-                                name: string;
-                            })[];
+                            }[];
                             baselineHash?: string;
                             normalizedRows?: components["schemas"]["Import_activities_Row"][];
                             differences?: {

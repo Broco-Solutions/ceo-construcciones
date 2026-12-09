@@ -183,6 +183,7 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "clients",
       "suppliers",
       "works",
+      "categories",
       "materials",
       "activities",
       "prices",
@@ -492,9 +493,7 @@ it("documenta las dos descargas, entradas exclusivas, vista previa y permisos po
         const content = op.responses["200"].content["application/json"].schema;
         expect(content.properties.data.properties.table.properties.rows.items.properties.automaticCode).toBeDefined();
         if (kind === "activities")
-          expect(content.properties.data.properties.categoryPlan.items.oneOf.map(
-            (status: S) => status.properties.status.const,
-          )).toEqual(["reuse", "create"]);
+          expect(content.properties.data.properties.categoryPlan.items.properties.status).toEqual({ const: "reuse" });
       }
     }
   }

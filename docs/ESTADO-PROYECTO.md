@@ -379,3 +379,13 @@ La prueba de integración confirmó 146 actividades sintéticas en PostgreSQL 18
 Suite API con integración, 262 pruebas aprobadas. Corrida final de importaciones y contrato, 52 aprobadas, incluidas en el alcance de la suite. Runtime, 3 aprobadas incluido el healthcheck. Web, 64 aprobadas. Playwright, 3/3 en `importaciones.spec.ts`, con importación y visualización del costo pendiente y revisión a 390 px. Ambos builds y typechecks aprobados.
 
 El punto 5.5 sigue pendiente de validación operativa de CEO. Cambios locales sin PR ni publicación. [Checklist](CHECKLIST-V1-ETAPA-1.md) · [Recorrido de verificación](PRUEBAS-MANUALES-ETAPA-1.md#importaciones-excel-y-csv-55).
+
+## 09/12/2026 · ID 02 · Separación de rubros y actividades
+
+Codex agregó **Rubros** antes de Materiales y Actividades de obra en Administración → Importaciones y exportaciones. Las dos plantillas descargables tienen sólo encabezados en Datos y ejemplos en Contexto. Se importa primero el catálogo de rubros. La importación de actividades resuelve rubros y unidades existentes y guarda los costos pendientes. Se conservan los códigos explícitos y se reservan los omitidos al confirmar. OpenAPI y los tipos web se regeneraron.
+
+En PostgreSQL 18 aislado se importaron 17 rubros y luego 146 actividades sintéticas. Las pruebas comprobaron que la vista previa no escribe ni avanza numeradores, los códigos explícitos se aplican primero y un lote inválido se rechaza completo. Se comprobaron duplicados de rubros, homónimos de actividades válidos, cambios en el catálogo después de la revisión, auditoría, reintentos y confirmaciones concurrentes. También aprobaron las regresiones de proveedores y materiales.
+
+La suite API registró 332 aprobadas y una omitida por condición preexistente. Runtime aprobó tres casos, incluido el healthcheck. Web aprobó 73 unitarias. Playwright aprobó los cuatro casos de `importaciones.spec.ts` con API, Web y PostgreSQL reales, incluidas las descargas y el flujo completo a 1440 y 390 px. Pasaron las comprobaciones de tipos y las compilaciones de API y Web.
+
+Cambios sólo locales en `main`, base `a1acf12`. Producción, infraestructura y cargas reales de CEO quedaron intactas. La validación operativa del punto 5.5 sigue pendiente. [Recorrido de verificación](PRUEBAS-MANUALES-ETAPA-1.md#importaciones-excel-y-csv-55).

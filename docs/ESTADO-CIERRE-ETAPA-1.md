@@ -80,3 +80,7 @@ Con autorización productiva acotada posterior, respaldo puntual verificado, esq
 ## 09/12/2026 · ID 02 · Importación de actividades de obra
 
 Avance técnico local del punto 5.5. Con la plantilla de Actividades de obra se verificó un lote sintético de 146 filas en PostgreSQL, con rubros nuevos y reutilizados, auditoría y costos pendientes. La validación operativa con CEO sigue pendiente. [Carga y evidencia](ESTADO-PROYECTO.md#09122026--id-02--importación-de-actividades-de-obra).
+
+## 09/12/2026 · ID 02 · Importaciones independientes
+
+Rubros y Actividades de obra tienen plantillas y confirmaciones propias. Se verificó en PostgreSQL aislado la carga de 17 rubros y luego 146 actividades sintéticas con referencias existentes y costos pendientes. La validación operativa de CEO sigue pendiente. [Separación de importaciones y evidencia](ESTADO-PROYECTO.md#09122026--id-02--separación-de-rubros-y-actividades).

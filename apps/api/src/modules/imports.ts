@@ -25,6 +25,8 @@ import {
 } from "./shared";
 
 const common = { externalCode: text };
+const optionalImportCode = z.string().max(100)
+  .transform((code) => code.trim() ? code : undefined).optional();
 export const schemas = {
   clients: z
     .object({
@@ -56,6 +58,9 @@ export const schemas = {
       address: text.optional(),
     })
     .strict(),
+  categories: z
+    .object({ externalCode: optionalImportCode, name: text })
+    .strict(),
   materials: z
     .object({
       ...common,
@@ -67,9 +72,9 @@ export const schemas = {
     .strict(),
   activities: z
     .object({
-      externalCode: z.string().trim().min(1).max(100).optional(),
+      externalCode: optionalImportCode,
       name: z.string().trim().min(1).max(300),
-      categoryCode: text,
+      categoryCode: z.string().min(1).max(500).refine((code) => code.trim(), "Falta indicar el rubro."),
       unitCode: text,
     })
     .strict(),
@@ -124,6 +129,7 @@ export const importTemplates: Record<ImportKind, string[]> = {
   ],
   suppliers: ["externalCode", "name", "taxId", "email", "phone", "address"],
   works: ["externalCode", "name", "clientCode", "address"],
+  categories: ["externalCode", "name"],
   materials: ["externalCode", "name", "unitCode", "categoryCode", "minimum"],
   activities: ["externalCode", "name", "categoryCode", "unitCode"],
   prices: [
@@ -173,6 +179,9 @@ export const officialImportColumns: Record<ImportKind, readonly OfficialColumn[]
     ["Código", "externalCode", true], ["Nombre o razón social", "name", true],
     ["CUIT", "taxId"], ["Email", "email"], ["Teléfono", "phone"], ["Dirección", "address"],
   ],
+  categories: [
+    ["Código", "externalCode"], ["Nombre", "name", true],
+  ],
   materials: [
     ["Código", "externalCode"], ["Material", "name", true], ["Unidad", "unitCode", true],
     ["Rubro", "categoryCode"], ["Stock mínimo", "minimum"],
@@ -215,6 +224,11 @@ const templateContext: Record<ImportKind, { filename: string; purpose: string; r
     references: "Usá un código propio de la fuente y los datos fiscales disponibles.",
     examples: ["PRV-EJ-01 | Corralón Ejemplo"],
   },
+  categories: {
+    filename: "rubros", purpose: "Dar de alta rubros compartidos por materiales y actividades de obra.",
+    references: "El nombre debe ser único. Si dejás el código vacío, se genera al confirmar.",
+    examples: ["RUB-001 | Tareas preliminares", "RUB-002 | Movimiento de suelo"],
+  },
   materials: {
     filename: "materiales", purpose: "Dar de alta materiales del catálogo.",
     references: "Unidad existente por código, símbolo exacto o nombre. Rubro existente por código o nombre. Si omitís el código, se genera al confirmar. Si omitís el mínimo, se usa cero.",
@@ -227,8 +241,8 @@ const templateContext: Record<ImportKind, { filename: string; purpose: string; r
   },
   activities: {
     filename: "actividades-de-obra", purpose: "Dar de alta actividades de obra con sus costos pendientes.",
-    references: "Indicá una unidad existente por código, símbolo exacto o nombre. Usá el código de un rubro existente o su nombre. Los rubros nuevos y los códigos omitidos se generan al confirmar.",
-    examples: ["Sin código | Revoque fino | Albañilería | m²"],
+    references: "Indicá una unidad existente por código, símbolo exacto o nombre. Usá preferentemente el código exacto de un rubro existente. También podés indicar su nombre si es único. Si falta el rubro, importalo o crealo primero. Si omitís el código de la actividad, se genera al confirmar.",
+    examples: ["APU-001 | Limpieza de terreno | RUB-001 | m²", "APU-002 | Excavación | RUB-002 | m³"],
   },
   prices: {
     filename: "precios", purpose: "Agregar referencias de precio al historial.",
@@ -254,6 +268,8 @@ const fieldLabels: Record<string, string> = {
 };
 
 export function importIssueMessage(issue: z.ZodIssue, kind?: ImportKind) {
+  if (issue.code === "custom" && kind === "activities" && issue.path[0] === "categoryCode")
+    return issue.message;
   if (issue.code === "unrecognized_keys")
     return "El archivo contiene columnas que no corresponden a la plantilla.";
   const field = String(issue.path.at(-1) ?? "");
@@ -302,6 +318,7 @@ export const kindSchema = z.enum([
   "clients",
   "suppliers",
   "works",
+  "categories",
   "materials",
   "activities",
   "prices",
@@ -569,6 +586,7 @@ export function normalizeImport(
   const stockPairs = new Set<string>();
   const pricePairs = new Set<string>();
   const taxIds = new Set<string>();
+  const categoryNames = new Set<string>();
   const materialNames = new Map<string, number[]>();
   for (const [i, value] of raw.entries()) {
     const number = numbers[i];
@@ -597,6 +615,12 @@ export function normalizeImport(
         message: "Identificador duplicado dentro del archivo",
       });
     seen.add(unique);
+    if (kind === "categories") {
+      const name = normalizedName(row.name);
+      if (categoryNames.has(name))
+        errors.push({ row: number, message: "Nombre de rubro duplicado dentro del archivo." });
+      categoryNames.add(name);
+    }
     if (kind === "prices") {
       const pair = JSON.stringify([
         row.materialCode,
@@ -664,9 +688,7 @@ export function normalizeImport(
 const importRowKey = (kind: ImportKind, code: string, automatic: boolean) =>
   automatic ? `import-auto:${kind}:${code}` : `import:${kind}:${code}`;
 
-type ActivityCategory =
-  | { status: "reuse"; id: string; code: string; name: string }
-  | { status: "create"; name: string };
+type ActivityCategory = { id: string; code: string; name: string };
 
 const activityIdentity = (name: string, category: string, unit: string) =>
   JSON.stringify([normalizedName(name), category, unit]);
@@ -693,23 +715,25 @@ async function resolveActivities(tx: Tx | typeof db, rows: Row[], sourceRows: nu
     else if (existingCodes.has(row.externalCode))
       errors.push({ row: number, message: "El código de actividad ya existe." });
     if (!unit.entry) errors.push({ row: number, message: unit.message });
-    if (!category.entry && !category.missing) {
-      errors.push({ row: number, message: category.message });
+    if (!category.entry) {
+      errors.push({
+        row: number,
+        message: category.missing
+          ? "El rubro indicado no existe en el catálogo. Importalo o crealo antes de continuar"
+          : category.message,
+      });
       return null;
     }
-    const categoryKey = category.entry?.id ?? `new:${normalizedName(row.categoryCode)}`;
-    const planned = categoryPlan.get(categoryKey) ?? (category.entry
-      ? { status: "reuse" as const, ...category.entry }
-      : { status: "create" as const, name: row.categoryCode });
-    categoryPlan.set(categoryKey, planned);
+    const categoryId = category.entry.id;
+    categoryPlan.set(categoryId, category.entry);
     if (!unit.entry) return null;
-    const identity = activityIdentity(row.name, categoryKey, unit.entry.id);
+    const identity = activityIdentity(row.name, categoryId, unit.entry.id);
     if (seen.has(identity))
       errors.push({ row: number, message: "Actividad duplicada en el archivo para el mismo rubro y unidad." });
     if (existingActivities.has(identity))
       errors.push({ row: number, message: "La actividad ya existe para el mismo rubro y unidad." });
     seen.add(identity);
-    return { categoryKey, unitId: unit.entry.id, code: row.externalCode ?? digest(identity) };
+    return { categoryId, unitId: unit.entry.id, code: row.externalCode ?? digest(identity) };
   });
   const keys = references.flatMap((ref, i) => ref
     ? [importRowKey("activities", ref.code, automatic.has(sourceRows[i]))]
@@ -736,6 +760,11 @@ async function references(
   const materialNames = officialMaterials
     ? new Set((await tx.material.findMany({ select: { name: true } })).map(({ name }) => normalizedName(name)))
     : new Set<string>();
+  const categories = kind === "categories"
+    ? await tx.category.findMany({ select: { code: true, name: true } })
+    : [];
+  const categoryCodes = new Set(categories.map(({ code }) => code));
+  const categoryNames = new Set(categories.map(({ name }) => normalizedName(name)));
   for (const [i, r] of rows.entries()) {
     const auto = automatic.has(sourceRows[i]);
     const fail = (message: string) =>
@@ -777,6 +806,12 @@ async function references(
             ? "Cliente ya existente"
             : "Proveedor ya existente",
         );
+    }
+    if (kind === "categories") {
+      if (!auto && categoryCodes.has(r.externalCode))
+        fail("El código de rubro ya existe.");
+      if (categoryNames.has(normalizedName(r.name)))
+        fail("Ya existe un rubro con ese nombre en el catálogo.");
     }
     if (
       kind === "works" &&
@@ -968,7 +1003,7 @@ export async function handlerImports(
   const spanish = !!table && (input.file !== undefined ||
     (kind !== "prices" && table.columns.some((column) => labels.has(column))));
   const officialMaterials = spanish && kind === "materials";
-  const revalidate = officialMaterials || kind === "activities";
+  const revalidate = officialMaterials || kind === "categories" || kind === "activities";
   let tabularRows: Row[] = [];
   if (table) {
     const fields = spanish ? table.columns.map((column) => labels.get(column) ?? "") : table.columns;
@@ -989,7 +1024,7 @@ export async function handlerImports(
     }
   }
   const source = input.rows ?? tabularRows;
-  const activitySourceHash = kind === "activities"
+  const sourceHash = kind === "activities" || kind === "categories"
     ? digest({ source, rowNumbers: table?.rowNumbers, fileErrors })
     : undefined;
   const prepare = async (client: Tx | typeof db) => {
@@ -1000,9 +1035,17 @@ export async function handlerImports(
     const activities = kind === "activities"
       ? await resolveActivities(client, batch.rows, batch.sourceRows)
       : undefined;
+    const automatic = activities?.automatic ?? resolved?.automatic ?? new Set<number>();
+    if (kind === "categories") {
+      batch.rows.forEach((row, i) => {
+        if (row.externalCode !== undefined) return;
+        automatic.add(batch.sourceRows[i]);
+        row.externalCode = digest(normalizedName(row.name));
+      });
+    }
     return {
       ...batch,
-      automatic: activities?.automatic ?? resolved?.automatic ?? new Set<number>(),
+      automatic,
       identities: resolved?.identities,
       activities,
       errors: [...fileErrors, ...(resolved?.errors ?? []), ...batch.errors, ...(activities?.errors ?? [])],
@@ -1033,8 +1076,9 @@ export async function handlerImports(
       automatic: batch.sourceRows.map((number) => batch.automatic.has(number)),
       references: batch.identities,
     } : {}),
+    ...(kind === "categories" ? { source: sourceHash } : {}),
     ...(batch.activities ? {
-      source: activitySourceHash,
+      source: sourceHash,
       references: batch.activities.references,
       categoryPlan: [...batch.activities.categoryPlan],
     } : {}),
@@ -1052,10 +1096,8 @@ export async function handlerImports(
       errors,
       confirmationHash: hash,
       ...(normalized.activities ? {
-        categoryPlan: [...normalized.activities.categoryPlan.values()].map((category) =>
-          category.status === "reuse"
-            ? { status: category.status, name: category.name, code: category.code }
-            : category,
+        categoryPlan: [...normalized.activities.categoryPlan.values()].map(({ name, code }) =>
+          ({ status: "reuse", name, code }),
         ),
       } : {}),
       ...(table ? {
@@ -1106,7 +1148,7 @@ export async function handlerImports(
     `import:${kind}`,
     request.headers.get("idempotency-key") || "",
     revalidate
-      ? { hash: confirmationHash, source: activitySourceHash ?? digest({ tabularRows, fileErrors }) }
+      ? { hash: confirmationHash, source: sourceHash ?? digest({ tabularRows, fileErrors }) }
       : { hash },
     async (tx) => {
       // Replays use the same file content even when a catalog alias has since changed.
@@ -1134,24 +1176,14 @@ export async function handlerImports(
           errors,
         );
       const created: string[] = [];
-      const categoryIds = new Map<string, string>();
-      for (const [key, category] of batch.activities?.categoryPlan ?? []) {
-        const id = category.status === "reuse" ? category.id : (await tx.category.create({
-          data: { name: category.name, code: await reserveAutoCode(tx, "categories") },
-          select: { id: true },
-        })).id;
-        categoryIds.set(key, id);
-      }
       const grouped = new Map<string, {
         code: string; auto: boolean; group: Row[]; activity?: { categoryId: string; unitId: string };
       }>();
       for (const [index, row] of rows.entries()) {
         const auto = automatic.has(sourceRows[index]);
         const ref = batch.activities?.references[index];
-        const activity = ref ? { categoryId: categoryIds.get(ref.categoryKey)!, unitId: ref.unitId } : undefined;
-        const code = auto && activity
-          ? digest(activityIdentity(row.name, activity.categoryId, activity.unitId))
-          : row.externalCode;
+        const activity = ref ? { categoryId: ref.categoryId, unitId: ref.unitId } : undefined;
+        const code = ref?.code ?? row.externalCode;
         const key = importRowKey(kind, code, auto);
         const existing = grouped.get(key);
         if (existing) existing.group.push(row);
@@ -1232,6 +1264,11 @@ export async function handlerImports(
               },
             })
           ).id;
+        } else if (kind === "categories") {
+          entityId = (await tx.category.create({
+            data: { code: auto ? await reserveAutoCode(tx, "categories") : code, name: r.name },
+            select: { id: true },
+          })).id;
         } else if (activity) {
           entityId = (await tx.apuItem.create({
             data: {
@@ -1345,7 +1382,7 @@ export async function handlerImports(
         rows: rows.length,
         entities: created.length,
         hash: confirmationHash,
-        ...(batch.activities ? { categoryIds: [...categoryIds.values()] } : {}),
+        ...(batch.activities ? { categoryIds: [...batch.activities.categoryPlan.keys()] } : {}),
       });
       return {
         importedRows: rows.length,

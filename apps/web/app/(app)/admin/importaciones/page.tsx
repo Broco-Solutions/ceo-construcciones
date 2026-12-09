@@ -23,6 +23,7 @@ type Kind =
   | 'clients'
   | 'works'
   | 'suppliers'
+  | 'categories'
   | 'materials'
   | 'activities'
   | 'prices'
@@ -40,6 +41,7 @@ const KINDS: { key: Kind; label: string; dep: string }[] = [
     dep: 'El código de cliente es opcional. Cada obra crea su propia ubicación.',
   },
   { key: 'suppliers', label: 'Proveedores', dep: 'Sin dependencias.' },
+  { key: 'categories', label: 'Rubros', dep: 'Sin dependencias.' },
   {
     key: 'materials',
     label: 'Materiales',
@@ -48,7 +50,7 @@ const KINDS: { key: Kind; label: string; dep: string }[] = [
   {
     key: 'activities',
     label: 'Actividades de obra',
-    dep: 'Requiere unidades del catálogo. Los rubros faltantes se crean al confirmar y los costos quedan pendientes.',
+    dep: 'Requiere rubros y unidades previamente existentes. Los costos quedan pendientes.',
   },
   {
     key: 'prices',
@@ -318,10 +320,8 @@ function ImportKind({
               <b>Rubros de la importación</b>
               <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                 {preview.categoryPlan.map((category) => (
-                  <li key={category.status === 'reuse' ? category.code : category.name}>
-                    {category.name} {category.status === 'reuse'
-                      ? `(${category.code}) · Se reutilizará`
-                      : '· Se creará al confirmar'}
+                  <li key={category.code}>
+                    {category.name} ({category.code})
                   </li>
                 ))}
               </ul>

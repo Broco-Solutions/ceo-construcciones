@@ -12,6 +12,7 @@ const TEMPLATE_NAME: Record<string, string> = {
   clients: 'clientes',
   works: 'obras',
   suppliers: 'proveedores',
+  categories: 'rubros',
   materials: 'materiales',
   activities: 'actividades-de-obra',
   prices: 'precios',
