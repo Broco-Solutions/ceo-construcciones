@@ -23,6 +23,13 @@ export const historicalOrderSourceSchema = z
     notasInternas: z.array(z.object({ ts: z.number(), txt: z.string() }).strict()).optional(),
     urgente: z.boolean().optional(),
     cargadaHolistor: z.boolean().optional(),
+    nonInvoiceReference: z.object({
+      num: z.string(),
+      cuit: z.string(),
+      total: z.string(),
+      importe: z.string().optional(),
+      ts: z.number(),
+    }).strict().optional(),
     items: z.array(z.object({ desc: z.string(), cant: z.string(), unit: z.string() }).strict()).optional(),
   })
   .strict();
@@ -111,6 +118,7 @@ export async function handlerHistoricalPurchaseOrders(
     notes: original.notas,
     internalNotes: original.notasInternas ?? [],
     lines: original.items ?? [],
+    ...(original.nonInvoiceReference && { hasNonInvoiceReference: true }),
     importedAt: order.importedAt.toISOString(),
   });
 }

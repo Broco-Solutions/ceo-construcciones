@@ -451,8 +451,12 @@ add("HistoricalOrderDetail", obj({
   notes: str,
   internalNotes: arr(obj({ ts: { type: "number" }, txt: str })),
   lines: arr(ref("HistoricalOrderLine")),
+  hasNonInvoiceReference: bool,
   importedAt: { type: "string", format: "date-time" },
 }));
+schemas.HistoricalOrderDetail.required = schemas.HistoricalOrderDetail.required.filter(
+  (key: string) => key !== "hasNonInvoiceReference",
+);
 extend("OrderLineDetail", "PurchaseOrderLine", {
   priceEstimated: bool,
   pendingQuantity: dec,

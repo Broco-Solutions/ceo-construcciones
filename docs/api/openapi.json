@@ -44111,6 +44111,9 @@
               "$ref": "#/components/schemas/HistoricalOrderLine"
             }
           },
+          "hasNonInvoiceReference": {
+            "type": "boolean"
+          },
           "importedAt": {
             "type": "string",
             "format": "date-time"

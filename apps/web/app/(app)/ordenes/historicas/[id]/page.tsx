@@ -68,6 +68,7 @@ function HistoricalOrderDetail() {
           )}
         />
       </Card>
+      {order.hasNonInvoiceReference && <div className="alert">El registro original incluye una referencia sin comprobante identificado.</div>}
       {can('processPurchases') && <OrderInvoices order={{
         orderType: 'HISTORICAL', orderId: order.id, orderNumber: order.number,
         supplierId: order.supplierId, supplierName: order.supplierName, workId: order.workId, workName: order.workName,

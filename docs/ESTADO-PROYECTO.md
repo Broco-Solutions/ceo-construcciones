@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 11/12/2026 · ID 11C · Importador del histórico Firebase
+
+Codex implementó el importador administrativo y lo ensayó sobre `main` local, base `d7eb2360561a2880a54addcf3d2713a4328661b1`. La base PostgreSQL 18 aislada recibió 607 OC con 1.521 renglones, 265 comprobantes y 358 vínculos. Las siete consolidaciones reúnen 100 asociaciones, 73 recuperadas de las conciliaciones. Dos referencias quedaron como antecedente de OC y 13 referencias individuales requieren revisión. El dry-run propuso 1792 para la base local y el importador preservó la secuencia. La repetición con otro actor de Gerencia reconoció el mismo lote y produjo cero altas.
+
+El ensayo consultó la API con datos del archivo original. Las pruebas sintéticas verificaron discrepancias, colisiones, reversión del lote, conservación de registros anteriores, aislamiento del circuito operativo y continuidad de numeración por separado. El detalle histórico muestra el indicador de referencia sin comprobante. OpenAPI y los tipos de Web están sincronizados.
+
+Pasaron ambos typechecks y builds, 363 pruebas de API en la suite completa, 3 de runtime incluido healthcheck y 73 unitarias de Web. La suite de API omitió cuatro casos condicionados. El grupo específico de 11C aprobó 13 pruebas al incluir por separado la continuidad de numeración.
+
+La revisión de proveedores y obras contra los catálogos del corte, el respaldo restaurable, la numeración definitiva y la habilitación siguen pendientes. Cambios locales sin commit, PR ni despliegue. El siguiente encargo después de revisar el ensayo es 12C. [Análisis y reproducción](ANALISIS-MIGRACION-FIREBASE-CEO.md) · [Seguimiento de la puesta en marcha](PLAN-PUESTA-EN-MARCHA-CEO.md).
+
 ## 11/12/2026 · ID 12A–12B · Facturas de compras
 
 Codex implementó en `main` local, sobre `bfb69c4a48308d6fac561cc5416f5ea292a62b5a`, el registro manual, la consulta y la corrección de facturas con OC operativas e históricas. Una factura puede vincularse con varias órdenes y cada OC puede tener varios comprobantes. Administración consulta la factura y los datos permitidos de compra, y cambia el estado informativo con una confirmación. Se regeneraron OpenAPI y los tipos de Web. En el listado de OC, el salto a una coincidencia en la otra pestaña abre el resultado con una búsqueda exacta.

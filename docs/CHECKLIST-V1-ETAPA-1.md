@@ -14,7 +14,7 @@
 
 Esta es la **única lista maestra de objetivos y prioridades**. No reemplaza las fuentes funcionales ni los registros técnicos:
 
-> **Prioridad operativa desde el 10/12/2026:** consultar el [Plan de puesta en marcha de CEO](PLAN-PUESTA-EN-MARCHA-CEO.md), que desarrolla las fases y el seguimiento de los ID 11–18 sin duplicar los 79 objetivos originales. Para el próximo ciclo, priorizar la migración histórica y facturas, luego móvil/seguridad y corte; composiciones en paralelo. La consulta histórica del ID 11B se verificó localmente y sigue abierta para la puesta en marcha. [Estado y evidencia de 11B](PLAN-PUESTA-EN-MARCHA-CEO.md#id-11b--compatibilidad-con-órdenes-históricas). Los requisitos originales, sus estados y el cierre formal de Etapa 1 se conservan.
+> **Prioridad operativa desde el 10/12/2026:** consultar el [Plan de puesta en marcha de CEO](PLAN-PUESTA-EN-MARCHA-CEO.md), que desarrolla las fases y el seguimiento de los ID 11–18 sin duplicar los 79 objetivos originales. Para el próximo ciclo, priorizar la migración histórica y facturas, luego móvil/seguridad y corte; composiciones en paralelo. La consulta histórica y el importador se verificaron en el ensayo local 11C.2. [Seguimiento y evidencia de 11C](PLAN-PUESTA-EN-MARCHA-CEO.md#fase-4--migración-definitiva-y-puesta-en-marcha-id-11c11e). Los requisitos originales, sus estados y el cierre formal de Etapa 1 se conservan.
 
 - Alcance: [PRD Etapa 1](PRD-ETAPA-1.md) y [decisiones](DECISIONES-CIERRE.md). Prevalecen contrato y Anexo I ante contradicciones.
 - Evidencia funcional: [aceptación](ACEPTACION-CIERRE-ETAPA-1.md) y [matriz de trazabilidad](REQUISITOS-ETAPA-1-CIERRE.md).

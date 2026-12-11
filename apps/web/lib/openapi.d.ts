@@ -4326,6 +4326,7 @@ export interface components {
                 txt: string;
             }[];
             lines: components["schemas"]["HistoricalOrderLine"][];
+            hasNonInvoiceReference?: boolean;
             /** Format: date-time */
             importedAt: string;
         };
