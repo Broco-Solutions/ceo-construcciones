@@ -514,9 +514,10 @@ test('T04/T05/T36/T39: Administración usa escritorio informativo sin permisos g
   });
   await login(page, 'ADMINISTRACION');
   await page.goto('/administracion');
-  await page.getByText(`F-${suffix}`, { exact: true }).click();
+  await page.getByRole('cell', { name: `F-${suffix}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: `Factura F-${suffix}` })).toBeVisible();
+  await page.getByText(`OC-${order.number} · Operativa`, { exact: true }).and(page.locator(':visible')).click();
   await expect(page.getByRole('heading', { name: 'Datos de la compra' })).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Referencia de factura' })).toBeVisible();
   await expect(page.getByText(`${material.name} · 3 kg`)).toBeVisible();
   await expect(page.getByLabel('Importe de factura')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Guardar referencia' })).toHaveCount(0);
@@ -527,7 +528,7 @@ test('T04/T05/T36/T39: Administración usa escritorio informativo sin permisos g
   for (const label of [`F-${suffix}`, `OC-${order.number}`, supplier.name, 'ARS 363,00', 'no realiza un pago real'])
     await expect(confirm).toContainText(label);
   await confirm.getByRole('button', { name: 'Cancelar' }).click();
-  expect((await api.get<Schemas['AdministrativeOrder']>(`/order-administration/${order.id}`)).invoiceInfo?.paymentStatus).toBe('PENDING');
+  expect((await api.get<Schemas['AdministrativeOrder']>(`/order-administration/${order.id}`)).invoiceInfo?.paymentStatus).toBeNull();
   await page.getByRole('button', { name: 'Marcar Pagado', exact: true }).click();
   await confirm.getByRole('button', { name: 'Confirmar Pagado' }).click();
   await toast(page, 'Estado informativo actualizado');
@@ -538,7 +539,7 @@ test('T04/T05/T36/T39: Administración usa escritorio informativo sin permisos g
       )
     ).invoiceInfo!.paymentStatus,
   ).toBe('PAID');
-  await page.getByText(`F-${suffix}`, { exact: true }).click();
+  await page.getByRole('cell', { name: `F-${suffix}`, exact: true }).click();
   await page.getByRole('button', { name: 'Marcar Pendiente', exact: true }).click();
   await confirm.getByRole('button', { name: 'Confirmar Pendiente' }).click();
   await toast(page, 'Estado informativo actualizado');

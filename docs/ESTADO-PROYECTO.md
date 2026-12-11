@@ -1,5 +1,17 @@
 # Estado del proyecto — CEO Construcciones
 
+## 11/12/2026 · ID 12A–12B · Facturas de compras
+
+Codex implementó en `main` local, sobre `bfb69c4a48308d6fac561cc5416f5ea292a62b5a`, el registro manual, la consulta y la corrección de facturas con OC operativas e históricas. Una factura puede vincularse con varias órdenes y cada OC puede tener varios comprobantes. Administración consulta la factura y los datos permitidos de compra, y cambia el estado informativo con una confirmación. Se regeneraron OpenAPI y los tipos de Web. En el listado de OC, el salto a una coincidencia en la otra pestaña abre el resultado con una búsqueda exacta.
+
+La migración `20261211000200_purchase_invoices` se aplicó a PostgreSQL 18.7 aislado. La prueba con el esquema anterior confirmó el circuito individual y el `503 FEATURE_NOT_ENABLED` del recurso nuevo. Tras migrar, recuperó tres referencias sintéticas con sus actores y fechas, un importe exacto con moneda, un cero sin moneda y una referencia sin datos económicos. Dos referencias equivalentes quedaron separadas para revisión. Los originales y el conteo de auditoría se conservaron.
+
+Pasaron los typechecks y builds de API y Web. La suite API registró 351 pruebas aprobadas y seis omisiones por condición, con el backfill y los tres casos de runtime ejecutados aparte. Web aprobó 73 pruebas unitarias y Playwright 17 casos entre facturas, histórico y regresiones del cierre. El healthcheck devolvió HTTP 200. Las pruebas verificaron la factura con 31 OC, importes decimales exactos, idempotencia, concurrencia, permisos y el pago compartido. La comparación de recepciones, stock, reservas, reportes y necesidades coincidió antes y después de registrar una factura. El PDF de OC se conservó byte a byte. Los recorridos a 1440, 390 y 360 px pasaron la comprobación de ancho y generaron capturas.
+
+Los registros y las nueve capturas sintéticas quedaron en /home/ramiro/.local/state/ceo-construcciones-codex/mission12-local-1796993490.
+
+Cambios locales sin PR, despliegue ni migración productiva. Quedan pendientes la validación operativa, 12C, la importación de Firebase, la conciliación real, la continuidad de numeración y el corte. [Seguimiento de 12A–12C](PLAN-PUESTA-EN-MARCHA-CEO.md#id-12--registro-y-vinculación-de-facturas).
+
 ## 11/12/2026 · ID 11B · Histórico de órdenes de compra
 
 Codex implementó en `main` local, sobre `30ff28b71de104fcabf282b07d2d280e4da86278`, una tabla independiente para el histórico cerrado de CEO Obras. La API permite consultar listado y detalle a Gerencia, Compras y Cómputo. Órdenes de compra incorpora la pestaña Históricas y la búsqueda por número en ambos orígenes. Los nombres, las fechas de origen y los renglones se conservan en la forma definida para el histórico. OpenAPI y los tipos de Web se regeneraron.

@@ -1,3 +1,4 @@
+import { handlerPurchaseInvoices } from "./modules/purchase-invoices";
 import { handlerSelections } from "./modules/selections";
 import { handlerInventoryBatches } from "./modules/inventory-batches";
 import { authenticate, assertOrigin } from "./core/auth";
@@ -39,6 +40,7 @@ export async function dispatch(
       const actor = await authenticate(request);
       const feature = segments[0];
       const unavailable =
+        (feature === "purchase-invoices" && !capabilities.purchaseInvoices) ||
         (feature === "historical-purchase-orders" && !capabilities.historicalOrders) ||
         (feature === "clients" && !capabilities.clients) ||
         (["budget-editor", "budget-templates", "budget-issues"].includes(
@@ -62,7 +64,7 @@ export async function dispatch(
         );
       if (
         actor.role === "ADMINISTRACION" &&
-        !["order-administration", "receipt-desk"].includes(segments[0]) &&
+        !["order-administration", "receipt-desk", "purchase-invoices"].includes(segments[0]) &&
         !(
           segments[0] === "purchase-orders" &&
           segments[2] === "receipts" &&
@@ -80,6 +82,7 @@ export async function dispatch(
         handlerCostReferences,
         handlerBudgetCostUpdates,
         handlerOrderAdministration,
+        handlerPurchaseInvoices,
         handlerReceiptDesk,
         handlerReferencePrices,
         handlerBnaReference,

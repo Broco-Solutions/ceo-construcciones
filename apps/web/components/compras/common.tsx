@@ -182,6 +182,10 @@ const ACTIONS: Record<string, string> = {
   UPDATE: 'Modificación',
   SELECT: 'Selección',
   INVOICE_REFERENCE: 'Referencia de factura',
+  INVOICE_INFO: 'Factura actualizada',
+  INVOICE_LINK: 'Factura vinculada',
+  INVOICE_UNLINK: 'Factura desvinculada',
+  PAYMENT_INFORMATION: 'Pago informativo actualizado',
   CONFIRM_PRICES: 'Actualización de precios',
   RECEIVE: 'Recepción',
 };

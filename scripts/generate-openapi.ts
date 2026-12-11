@@ -1,4 +1,7 @@
 import {
+  purchaseInvoiceInput, purchaseInvoicePaymentInput, purchaseInvoiceUpdateInput,
+} from "../apps/api/src/modules/purchase-invoices";
+import {
   minimumBatchSchema,
   movementBatchSchema,
 } from "../apps/api/src/modules/inventory-batches";
@@ -135,7 +138,7 @@ for (const enumeration of Prisma.dmmf.datamodel.enums)
   });
 for (const model of Prisma.dmmf.datamodel.models) {
   if (
-    ["Session", "AuthAttempt", "IdempotencyRecord", "CodeCounter", "HistoricalPurchaseOrder"].includes(
+    ["Session", "AuthAttempt", "IdempotencyRecord", "CodeCounter", "HistoricalPurchaseOrder", "PurchaseInvoice", "PurchaseInvoiceLink"].includes(
       model.name,
     )
   )
@@ -757,6 +760,31 @@ extend("BudgetEditor", "Budget", {
   draft: nullable(ref("BudgetDraft")),
   versions: arr(ref("EditorVersion")),
 });
+const invoiceDateTime = { type: "string", format: "date-time" };
+const invoiceOrderType = { type: "string", enum: ["OPERATIONAL", "HISTORICAL"] };
+const invoicePayment = { type: "string", enum: ["PENDING", "PAID"] };
+const invoiceAmount = { ...nullable(dec), description: "Decimal textual no negativo. Null indica importe no informado; cero se conserva como texto." };
+add("PurchaseInvoiceOrderLink", obj({
+  orderType: invoiceOrderType, orderId: id, orderNumber: purchaseOrderNumber,
+  workId: nullable(id), workName: nullable(str), allocatedAmount: invoiceAmount,
+}));
+add("PurchaseInvoiceListItem", obj({
+  id, number: str, supplierId: nullable(id), supplierName: str,
+  amount: invoiceAmount, currency: nullable({ type: "string", pattern: "^[A-Z]{3}$" }),
+  paymentStatus: { ...nullable(invoicePayment), description: "Null indica estado de pago desconocido." },
+  changedAt: invoiceDateTime, orderCount: integer, links: arr(ref("PurchaseInvoiceOrderLink")),
+}));
+extend("PurchaseInvoiceDetail", "PurchaseInvoiceListItem", {
+  documentType: nullable(integer), issuerTaxId: nullable(str),
+  issuedAt: nullable({ type: "string", format: "date" }),
+  createdAt: invoiceDateTime, createdByName: str, changedByName: str,
+});
+zod("PurchaseInvoiceInput", purchaseInvoiceInput);
+zod("PurchaseInvoiceUpdateInput", purchaseInvoiceUpdateInput);
+zod("PurchaseInvoicePaymentInput", purchaseInvoicePaymentInput);
+schemas.PurchaseInvoiceInput.description = "Alta manual con proveedor confirmado. Un importe nuevo exige moneda. Las asignaciones pueden omitirse mediante null. La suma asignada no supera el total conocido.";
+schemas.PurchaseInvoiceUpdateInput.description = "Corrección con changedAt del último detalle. Si se envía links, reemplaza la selección completa. Permite vincular una factura existente enviando sólo changedAt y links.";
+schemas.OrderInvoiceInfo.properties.paymentStatus = nullable(invoicePayment);
 zod("InvoiceInfoInput", invoiceInfoSchema);
 zod("PaymentStatusInput", paymentStatusSchema);
 zod("DelegationInput", delegationSchema);
@@ -1387,12 +1415,39 @@ operation(
     input: obj({ expression: { type: "string", maxLength: 200 } }),
   },
 );
+const invoiceReaders = [...buyers, "ADMINISTRACION"];
+operation("/purchase-invoices", "get", "Listar y buscar facturas", ref("PurchaseInvoiceListItem"), {
+  roles: invoiceReaders, list: true,
+  queries: [q("number", { ...str, description: "Número exacto normalizado." }), q("supplierId", id), q("supplierName"),
+    q("workId", id), q("workName"), q("orderNumber", purchaseOrderNumber), q("orderType", invoiceOrderType),
+    q("orderId", id), q("paymentStatus", { ...invoicePayment, enum: [...invoicePayment.enum, "UNKNOWN"] })],
+  description: "Una fila por comprobante, con su importe total y las OC asociadas. Los filtros se aplican antes de paginar.",
+});
+operation("/purchase-invoices/{id}", "get", "Consultar factura y OC vinculadas", ref("PurchaseInvoiceDetail"), {
+  roles: invoiceReaders,
+});
+operation("/purchase-invoices", "post", "Registrar factura y sus asociaciones", ref("PurchaseInvoiceDetail"), {
+  roles: buyers, input: ref("PurchaseInvoiceInput"), idempotent: true, status: 201,
+  description: "Requiere proveedor confirmado. Ante una coincidencia devuelve 409 INVOICE_MATCH. Elegir la factura existente permite vincularle otras OC.",
+});
+operation("/purchase-invoices/{id}", "put", "Corregir factura y asociaciones", ref("PurchaseInvoiceDetail"), {
+  roles: buyers, input: ref("PurchaseInvoiceUpdateInput"),
+  description: "409 INVOICE_CHANGED si cambió el comprobante desde la última lectura. Omitir los campos de la factura al agregar OC conserva sus valores.",
+});
+operation("/purchase-invoices/{id}/payment", "put", "Actualizar el estado informativo de pago", ref("PurchaseInvoiceDetail"), {
+  roles: invoiceReaders, input: ref("PurchaseInvoicePaymentInput"),
+  description: "Actualiza el comprobante compartido. El cambio es informativo y reversible.",
+});
+for (const path of ["/purchase-invoices", "/purchase-invoices/{id}", "/purchase-invoices/{id}/payment"])
+  for (const method of Object.keys(paths[path]))
+    paths[path][method].responses[503] = { description: "FEATURE_NOT_ENABLED hasta aplicar la migración autorizada.", content: { "application/json": { schema: ref("Error") } } };
+const individualInvoiceCompatibility = "Con el esquema de facturas habilitado, usa el comprobante canónico. Devuelve 409 e indica utilizar la gestión de facturas si hay varias referencias, una factura compartida o el número informado identifica otro comprobante. Antes de migrar se conserva el circuito anterior.";
 operation(
   "/order-administration",
   "get",
   "Consultar referencias informativas de factura",
   ref("AdministrativeOrder"),
-  { roles: ["GERENCIA", "COMPRAS", "ADMINISTRACION"], list: true },
+  { roles: invoiceReaders, list: true, queries: [q("paymentStatus", invoicePayment)], description: "Proyección individual de compatibilidad. Los campos de factura se muestran cuando existe un único comprobante." },
 );
 operation(
   "/order-administration/{id}",
@@ -1406,7 +1461,7 @@ operation(
   "put",
   "Registrar número e importe de factura",
   ref("OrderInvoiceInfo"),
-  { roles: buyers, input: ref("InvoiceInfoInput") },
+  { roles: buyers, input: ref("InvoiceInfoInput"), description: individualInvoiceCompatibility },
 );
 operation(
   "/order-administration/{id}/payment",
@@ -1416,6 +1471,7 @@ operation(
   {
     roles: ["GERENCIA", "COMPRAS", "ADMINISTRACION"],
     input: ref("PaymentStatusInput"),
+    description: individualInvoiceCompatibility,
   },
 );
 operation(
@@ -1931,7 +1987,7 @@ const historicalNameFilter = {
 operation("/historical-purchase-orders", "get", "Listar órdenes de compra históricas", ref("HistoricalOrderListItem"), {
   roles: commercial,
   list: true,
-  queries: [q("number", purchaseOrderNumber), q("supplierName", historicalNameFilter), q("workName", historicalNameFilter)],
+  queries: [q("number", purchaseOrderNumber), q("supplierName", historicalNameFilter), q("workName", historicalNameFilter), q("supplierId", id), q("includeUnmatchedSupplier", { ...bool, description: "Con supplierId incluye también OC históricas sin proveedor vinculado." })],
   description: "Órdenes cerradas de CEO Obras, ordenadas por número e ID descendentes.",
 });
 operation("/historical-purchase-orders/{id}", "get", "Consultar orden de compra histórica", ref("HistoricalOrderDetail"), {
@@ -2154,7 +2210,7 @@ operation(
       invoiceNumber: { type: "string", minLength: 1, maxLength: 500 },
     }),
     description:
-      "Sólo número; timestamp de carga y actor automáticos. No fecha de pago ni datos contables.",
+      individualInvoiceCompatibility,
   },
 );
 operation(

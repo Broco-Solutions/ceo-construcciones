@@ -13,6 +13,7 @@ El esquema versionado está en `apps/api/prisma/schema.prisma`; la migración in
 | Presupuestos | Budget, BudgetVersion, BudgetMaterial |
 | Pedidos y compras | MaterialRequest, RequestLine, Quotation, QuotationLine, PurchaseOrder, PurchaseOrderLine |
 | Histórico de compras | HistoricalPurchaseOrder |
+| Facturas de compras | PurchaseInvoice, PurchaseInvoiceLink |
 | Recepciones | Receipt, ReceiptLine |
 | Inventario | StockBalance, Reservation, StockMovement |
 | Trazabilidad | AuditLog, IdempotencyRecord |
@@ -28,6 +29,16 @@ Los IDs son internos e inmutables; el código visible de APU admite duplicados. 
 `recordedAt` corresponde al registro original. `importedAt` identifica la incorporación al sistema nuevo. `sourceData` conserva los campos históricos admitidos y los renglones como cadenas, incluidas cantidades decimales, guiones y unidades vacías. La fecha indicada en origen se conserva como texto. Los comprobantes y sus PDF quedan fuera de esta entidad.
 
 La entidad tiene consultas de sólo lectura para Gerencia, Compras y Cómputo. El listado proyecta cabeceras y el detalle devuelve los renglones originales. La separación de `PurchaseOrder` y `PurchaseOrderLine` permite consultar el histórico cerrado sin registrar recepciones, afectar existencias o reservas ni alterar los informes operativos. La migración aditiva `20261211000100_historical_purchase_orders` crea la tabla, índices y restricciones. Hasta aplicarla, las rutas históricas responden `503 FEATURE_NOT_ENABLED`.
+
+## Facturas de compras
+
+`PurchaseInvoice` guarda una vez el número original, el proveedor confirmado, el importe y la moneda del comprobante. `PurchaseInvoiceLink` vincula cada factura con una OC operativa o histórica por su ID interno. Las OC históricas sin proveedor vinculado admiten el proveedor confirmado al registrar la factura y conservan sus datos originales. Una factura puede existir sin una OC identificada.
+
+El total y cada asignación usan `Decimal(24,8)` y salen de la API como texto decimal. `null` indica importe o asignación sin informar. La suma asignada puede ser parcial y no excede el total conocido. La carga manual de importes exige moneda. PostgreSQL exige importes no negativos, moneda de tres letras mayúsculas, exactamente un tipo de OC por vínculo y una única asociación por factura y OC. El estado informativo se guarda una vez por comprobante y admite `PAID`, `PENDING` y `null` (desconocido). Las modificaciones registran actor y fecha, con auditoría de la factura y de sus OC operativas.
+
+La migración `20261211000200_purchase_invoices` conserva por separado las referencias previas de PostgreSQL, con IDs determinísticos, vínculo a su OC, proveedor, número, actores, fechas y datos económicos disponibles. `legacyOrderId` identifica la OC de origen y `sourceData` conserva el registro previo y la fecha de incorporación al esquema nuevo. La fecha de emisión fiscal queda vacía si se desconoce. La normalización es común para migración, búsqueda y escritura. Las nuevas identidades usan el proveedor, número normalizado y tipo fiscal cuando se conoce. Ante coincidencias potenciales se debe elegir el comprobante existente.
+
+Una vez aplicadas ambas tablas, las referencias individuales anteriores leen el comprobante canónico cuando hay uno solo. Las escrituras de compatibilidad requieren una referencia única, exclusiva y compatible. Las tablas y columnas anteriores se conservan como respaldo. En el esquema anterior, la API de facturas responde `503 FEATURE_NOT_ENABLED` y sigue disponible el circuito individual previo. La importación de Firebase y la lectura QR tienen su propio seguimiento en el plan de puesta en marcha.
 
 ## Cantidades y economía
 
@@ -47,7 +58,7 @@ Los CHECKs de fila no reemplazan las transacciones del servicio: reservar, trans
 
 StockBalance guarda físico y reservado; disponible se deriva como físico menos reservado. Reservar no cambia físico. Transferir una reserva disminuye físico/reservado en origen, aumenta físico en destino y actualiza fulfilledQuantity. Consumir descuenta únicamente en la ubicación de la obra. No hay FIFO, valoración contable, pagos ni facturas contables.
 
-AuditLog conserva actor, acción, entidad, fecha y snapshots antes/después cuando corresponde. La referencia de factura vive exclusivamente en OC como número, fecha de carga y usuario; no existe una fecha de pago.
+AuditLog conserva actor, acción, entidad, fecha y valores anteriores y posteriores cuando corresponde.
 
 ## Migración y verificación
 

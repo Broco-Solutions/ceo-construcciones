@@ -276,6 +276,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar y buscar facturas
+         * @description Una fila por comprobante, con su importe total y las OC asociadas. Los filtros se aplican antes de paginar.
+         */
+        get: operations["get__purchase_invoices"];
+        put?: never;
+        /**
+         * Registrar factura y sus asociaciones
+         * @description Requiere proveedor confirmado. Ante una coincidencia devuelve 409 INVOICE_MATCH. Elegir la factura existente permite vincularle otras OC.
+         */
+        post: operations["post__purchase_invoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-invoices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar factura y OC vinculadas
+         * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
+         */
+        get: operations["get__purchase_invoices_id_"];
+        /**
+         * Corregir factura y asociaciones
+         * @description 409 INVOICE_CHANGED si cambió el comprobante desde la última lectura. Omitir los campos de la factura al agregar OC conserva sus valores.
+         */
+        put: operations["put__purchase_invoices_id_"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-invoices/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Actualizar el estado informativo de pago
+         * @description Actualiza el comprobante compartido. El cambio es informativo y reversible.
+         */
+        put: operations["put__purchase_invoices_id_payment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/order-administration": {
         parameters: {
             query?: never;
@@ -285,7 +353,7 @@ export interface paths {
         };
         /**
          * Consultar referencias informativas de factura
-         * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
+         * @description Proyección individual de compatibilidad. Los campos de factura se muestran cuando existe un único comprobante.
          */
         get: operations["get__order_administration"];
         put?: never;
@@ -326,7 +394,7 @@ export interface paths {
         get?: never;
         /**
          * Registrar número e importe de factura
-         * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
+         * @description Con el esquema de facturas habilitado, usa el comprobante canónico. Devuelve 409 e indica utilizar la gestión de facturas si hay varias referencias, una factura compartida o el número informado identifica otro comprobante. Antes de migrar se conserva el circuito anterior.
          */
         put: operations["put__order_administration_id_invoice"];
         post?: never;
@@ -346,7 +414,7 @@ export interface paths {
         get?: never;
         /**
          * Marcar pago informativo
-         * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
+         * @description Con el esquema de facturas habilitado, usa el comprobante canónico. Devuelve 409 e indica utilizar la gestión de facturas si hay varias referencias, una factura compartida o el número informado identifica otro comprobante. Antes de migrar se conserva el circuito anterior.
          */
         put: operations["put__order_administration_id_payment"];
         post?: never;
@@ -1878,7 +1946,7 @@ export interface paths {
         get?: never;
         /**
          * Registrar referencia de factura
-         * @description Sólo número; timestamp de carga y actor automáticos. No fecha de pago ni datos contables.
+         * @description Con el esquema de facturas habilitado, usa el comprobante canónico. Devuelve 409 e indica utilizar la gestión de facturas si hay varias referencias, una factura compartida o el número informado identifica otro comprobante. Antes de migrar se conserva el circuito anterior.
          */
         put: operations["put__purchase_orders_id_invoice_reference"];
         post?: never;
@@ -3134,7 +3202,7 @@ export interface components {
             orderId: string;
             amount: string | null;
             currency: string | null;
-            paymentStatus: string;
+            paymentStatus: ("PENDING" | "PAID") | null;
             changedById: string;
             /** Format: date-time */
             changedAt: string;
@@ -5202,6 +5270,91 @@ export interface components {
             work: components["schemas"]["EditorWork"];
             draft: components["schemas"]["BudgetDraft"] | null;
             versions: components["schemas"]["EditorVersion"][];
+        };
+        PurchaseInvoiceOrderLink: {
+            /** @enum {string} */
+            orderType: "OPERATIONAL" | "HISTORICAL";
+            orderId: string;
+            orderNumber: number;
+            workId: string | null;
+            workName: string | null;
+            /** @description Decimal textual no negativo. Null indica importe no informado; cero se conserva como texto. */
+            allocatedAmount: string | null;
+        };
+        PurchaseInvoiceListItem: {
+            id: string;
+            number: string;
+            supplierId: string | null;
+            supplierName: string;
+            /** @description Decimal textual no negativo. Null indica importe no informado; cero se conserva como texto. */
+            amount: string | null;
+            currency: string | null;
+            /** @description Null indica estado de pago desconocido. */
+            paymentStatus: ("PENDING" | "PAID") | null;
+            /** Format: date-time */
+            changedAt: string;
+            orderCount: number;
+            links: components["schemas"]["PurchaseInvoiceOrderLink"][];
+        };
+        PurchaseInvoiceDetail: {
+            id: string;
+            number: string;
+            supplierId: string | null;
+            supplierName: string;
+            /** @description Decimal textual no negativo. Null indica importe no informado; cero se conserva como texto. */
+            amount: string | null;
+            currency: string | null;
+            /** @description Null indica estado de pago desconocido. */
+            paymentStatus: ("PENDING" | "PAID") | null;
+            /** Format: date-time */
+            changedAt: string;
+            orderCount: number;
+            links: components["schemas"]["PurchaseInvoiceOrderLink"][];
+            documentType: number | null;
+            issuerTaxId: string | null;
+            issuedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            createdByName: string;
+            changedByName: string;
+        };
+        /** @description Alta manual con proveedor confirmado. Un importe nuevo exige moneda. Las asignaciones pueden omitirse mediante null. La suma asignada no supera el total conocido. */
+        PurchaseInvoiceInput: {
+            number: string;
+            supplierId: string;
+            documentType?: number | null;
+            issuerTaxId?: (string) | null;
+            issuedAt?: string | null;
+            amount: string | null;
+            currency: string | null;
+            links: {
+                /** @enum {string} */
+                orderType: "OPERATIONAL" | "HISTORICAL";
+                orderId: string;
+                allocatedAmount: string | null;
+            }[];
+        };
+        /** @description Corrección con changedAt del último detalle. Si se envía links, reemplaza la selección completa. Permite vincular una factura existente enviando sólo changedAt y links. */
+        PurchaseInvoiceUpdateInput: {
+            number?: string;
+            supplierId?: string;
+            documentType?: number | null;
+            issuerTaxId?: (string) | null;
+            issuedAt?: string | null;
+            amount?: string | null;
+            currency?: string | null;
+            /** Format: date-time */
+            changedAt: string;
+            links?: {
+                /** @enum {string} */
+                orderType: "OPERATIONAL" | "HISTORICAL";
+                orderId: string;
+                allocatedAmount: string | null;
+            }[];
+        };
+        PurchaseInvoicePaymentInput: {
+            /** @enum {string} */
+            paymentStatus: "PENDING" | "PAID";
         };
         InvoiceInfoInput: {
             invoiceNumber: string;
@@ -8378,11 +8531,672 @@ export interface operations {
             };
         };
     };
+    get__purchase_invoices: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                number?: string;
+                supplierId?: string;
+                supplierName?: string;
+                workId?: string;
+                workName?: string;
+                orderNumber?: number;
+                orderType?: "OPERATIONAL" | "HISTORICAL";
+                orderId?: string;
+                paymentStatus?: "PENDING" | "PAID" | "UNKNOWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PurchaseInvoiceListItem"][];
+                        pagination: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FEATURE_NOT_ENABLED hasta aplicar la migración autorizada. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post__purchase_invoices: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Clave única por actor, alcance y evento. Repetir mismo cuerpo devuelve el resultado original; otro cuerpo produce 409. */
+                "Idempotency-Key": string;
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "number": "ejemplo",
+                 *       "supplierId": "ejemplo",
+                 *       "amount": "1",
+                 *       "currency": "ARS",
+                 *       "links": []
+                 *     } */
+                "application/json": components["schemas"]["PurchaseInvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PurchaseInvoiceDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FEATURE_NOT_ENABLED hasta aplicar la migración autorizada. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get__purchase_invoices_id_: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PurchaseInvoiceDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FEATURE_NOT_ENABLED hasta aplicar la migración autorizada. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put__purchase_invoices_id_: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "changedAt": "2026-10-22T12:00:00.000Z"
+                 *     } */
+                "application/json": components["schemas"]["PurchaseInvoiceUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PurchaseInvoiceDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FEATURE_NOT_ENABLED hasta aplicar la migración autorizada. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put__purchase_invoices_id_payment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Origen público exacto APP_ORIGIN; el proxy debe preservarlo. No usar cookies de terceros. */
+                Origin: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {
+                 *       "paymentStatus": "PENDING"
+                 *     } */
+                "application/json": components["schemas"]["PurchaseInvoicePaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Operación completada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PurchaseInvoiceDetail"];
+                    };
+                };
+            };
+            /** @description JSON/entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sesión requerida/vencida o credenciales inválidas */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rol, recurso u Origin prohibido */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Recurso inexistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Método no permitido */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicto de negocio, concurrencia o idempotencia */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validación o integridad fallida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Demasiados intentos de acceso */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FEATURE_NOT_ENABLED hasta aplicar la migración autorizada. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get__order_administration: {
         parameters: {
             query?: {
                 page?: number;
                 pageSize?: number;
+                paymentStatus?: "PENDING" | "PAID";
             };
             header?: never;
             path?: never;
@@ -19468,6 +20282,8 @@ export interface operations {
                 number?: number;
                 supplierName?: string;
                 workName?: string;
+                supplierId?: string;
+                includeUnmatchedSupplier?: boolean;
             };
             header?: never;
             path?: never;

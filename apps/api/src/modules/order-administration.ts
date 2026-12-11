@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
+import { canonicalInvoiceInfo, canonicalOrderInvoices, canonicalReference, writeIndividualInvoice } from "./purchase-invoices";
 import { z } from "zod";
-import { db, transaction } from "../core/db";
+import { db, schemaCapabilities, transaction } from "../core/db";
 import { type Actor, requireRoles } from "../core/auth";
 import { audit } from "../core/audit";
 import { ApiError } from "../core/errors";
@@ -49,10 +51,20 @@ const safeInclude = {
   },
   invoiceLoadedBy: { select: { name: true } },
 } as const;
-function dto(o: Awaited<ReturnType<typeof rows>>[number]) {
+const administrativeOrderInclude = {
+  ...safeInclude,
+  purchaseInvoiceLinks: canonicalOrderInvoices,
+} as const;
+
+type AdministrativeOrder = Prisma.PurchaseOrderGetPayload<{ include: typeof safeInclude }>
+  & Partial<Pick<Prisma.PurchaseOrderGetPayload<{ include: typeof administrativeOrderInclude }>, "purchaseInvoiceLinks">>;
+
+function dto(o: AdministrativeOrder) {
   const info = o.invoiceInfo
     ? (({ changedBy, ...data }) => data)(o.invoiceInfo)
     : null;
+  const reference = o.purchaseInvoiceLinks ? canonicalReference(o.purchaseInvoiceLinks) : null;
+  const invoice = o.purchaseInvoiceLinks?.length === 1 ? o.purchaseInvoiceLinks[0].invoice : null;
   return {
     id: o.id,
     number: o.number,
@@ -65,14 +77,13 @@ function dto(o: Awaited<ReturnType<typeof rows>>[number]) {
       unit: material.unit.symbol || material.unit.code,
       quantity: quantity.toFixed(),
     })),
-    invoiceNumber: o.invoiceNumber,
-    invoiceLoadedAt: o.invoiceLoadedAt,
-    invoiceLoadedByName: o.invoiceLoadedBy?.name ?? null,
-    invoiceInfo: info,
-    informationChangedByName: o.invoiceInfo?.changedBy.name ?? null,
+    invoiceNumber: reference ? reference.invoiceNumber : o.invoiceNumber,
+    invoiceLoadedAt: reference ? reference.invoiceLoadedAt : o.invoiceLoadedAt,
+    invoiceLoadedByName: reference ? reference.invoiceLoadedByName : o.invoiceLoadedBy?.name ?? null,
+    invoiceInfo: reference ? invoice && canonicalInvoiceInfo(o.id, invoice) : info,
+    informationChangedByName: reference ? invoice?.changedBy.name ?? null : o.invoiceInfo?.changedBy.name ?? null,
   };
 }
-const rows = () => db.purchaseOrder.findMany({ include: safeInclude });
 export async function handlerOrderAdministration(
   request: Request,
   actor: Actor,
@@ -127,14 +138,16 @@ export async function handlerOrderAdministration(
   }
   if (r !== "order-administration") return null;
   requireRoles(actor, "GERENCIA", "COMPRAS", "ADMINISTRACION");
+  const canonical = (await schemaCapabilities()).purchaseInvoices;
   if (method === "GET") {
+    const include = canonical ? administrativeOrderInclude : safeInclude;
     if (key)
       return ok(
         dto(
           found(
             await db.purchaseOrder.findUnique({
               where: { id: key },
-              include: safeInclude,
+              include,
             }),
           ),
         ),
@@ -143,13 +156,22 @@ export async function handlerOrderAdministration(
       q = new URL(request.url).searchParams;
     const payment = q.get("paymentStatus");
     if (payment) z.enum(["PENDING", "PAID"]).parse(payment);
-    const where = {
-      ...(payment ? { invoiceInfo: { is: { paymentStatus: payment } } } : {}),
-    };
+    const where: Prisma.PurchaseOrderWhereInput = {};
+    if (payment && canonical) {
+      const ids = await db.$queryRaw<{ orderId: string }[]>`
+        SELECT l."purchaseOrderId" AS "orderId"
+        FROM "PurchaseInvoiceLink" l JOIN "PurchaseInvoice" i ON i.id = l."invoiceId"
+        WHERE l."purchaseOrderId" IS NOT NULL
+        GROUP BY l."purchaseOrderId"
+        HAVING count(*) = 1 AND max(i."paymentStatus") = ${payment}`;
+      where.id = { in: ids.map((row) => row.orderId) };
+    } else if (payment) {
+      where.invoiceInfo = { is: { paymentStatus: payment } };
+    }
     const [data, total] = await db.$transaction([
       db.purchaseOrder.findMany({
         where,
-        include: safeInclude,
+        include,
         skip: p.skip,
         take: p.take,
         orderBy: { number: "desc" },
@@ -161,6 +183,7 @@ export async function handlerOrderAdministration(
   if (method === "PUT" && key && action === "invoice") {
     requireRoles(actor, "GERENCIA", "COMPRAS");
     const b = await parse(request, invoiceInfoSchema);
+    if (canonical) return ok(await transaction((tx) => writeIndividualInvoice(tx, actor, key, b)));
     return ok(
       await transaction(async (tx) => {
         const old = found(
@@ -207,6 +230,7 @@ export async function handlerOrderAdministration(
   }
   if (method === "PUT" && key && action === "payment") {
     const b = await parse(request, paymentStatusSchema);
+    if (canonical) return ok(await transaction((tx) => writeIndividualInvoice(tx, actor, key, b)));
     return ok(
       await transaction(async (tx) => {
         const order = found(

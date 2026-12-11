@@ -44,21 +44,24 @@ function Ordenes() {
   const { can } = useSession();
   const eco = can('readEconomic');
   const tab: OrderTab = eco && sp.get('tab') === 'historicas' ? 'historicas' : 'operativas';
+  const exactMatch = sp.get('match') === '1';
   const number = parseOrderNumber(sp.get('number') ?? '');
   const [numberInput, setNumberInput] = useState(sp.get('number') ?? '');
   const [numberError, setNumberError] = useState('');
   const lk = useLookups({ suppliers: true });
-  const [workId, setWorkId] = useState(sp.get('workId') ?? '');
+  const [workId, setWorkId] = useState(exactMatch ? '' : sp.get('workId') ?? '');
   const [supplierId, setSupplierId] = useState('');
-  const [status, setStatus] = useState<OrderStatus | ''>((sp.get('status') as OrderStatus | null) ?? '');
-  const [destinationId, setDestinationId] = useState(sp.get('destinationId') ?? '');
+  const [status, setStatus] = useState<OrderStatus | ''>(exactMatch ? '' : (sp.get('status') as OrderStatus | null) ?? '');
+  const [destinationId, setDestinationId] = useState(exactMatch ? '' : sp.get('destinationId') ?? '');
   // Vínculos desde pedido/cotización (p. ej. advertencia de OC existentes).
   const requestId = sp.get('requestId') ?? '';
   const quotationId = sp.get('quotationId') ?? '';
-  function updateView(nextTab: OrderTab, searchNumber: number | undefined) {
+  function updateView(nextTab: OrderTab, searchNumber: number | undefined, match = false) {
     const url = new URL(window.location.href);
     if (nextTab === 'historicas') url.searchParams.set('tab', 'historicas');
     else url.searchParams.delete('tab');
+    if (match) url.searchParams.set('match', '1');
+    else url.searchParams.delete('match');
     if (searchNumber) url.searchParams.set('number', String(searchNumber));
     else url.searchParams.delete('number');
     window.history.replaceState(null, '', url);
@@ -76,7 +79,7 @@ function Ordenes() {
   }
 
   // Todos los filtros se aplican en el servidor antes de paginar; pagination.total es el total filtrado.
-  const filters = {
+  const filters = exactMatch ? { number } : {
     number,
     workId: workId || undefined,
     supplierId: (eco && supplierId) || undefined,
@@ -129,18 +132,26 @@ function Ordenes() {
           }}>Limpiar número</Button>}
         </form>
         {eco && number && (
-          <OtherOrderMatch key={`${otherTab}-${number}`} tab={otherTab} number={number} onOpen={() => updateView(otherTab, number)} />
+          <OtherOrderMatch key={`${otherTab}-${number}`} tab={otherTab} number={number} onOpen={() => {
+            if (otherTab === 'operativas') {
+              setWorkId('');
+              setSupplierId('');
+              setStatus('');
+              setDestinationId('');
+            }
+            updateView(otherTab, number, true);
+          }} />
         )}
       </Card>
-      {tab === 'historicas' ? <HistoricalOrders number={number} /> : <LookupGate lk={lk}>
+      {tab === 'historicas' ? <HistoricalOrders exactMatch={exactMatch} number={number} /> : <LookupGate lk={lk}>
         <Card bodyClass="">
           <div className="filters">
-            <SelectField entity="works" label="Obra" value={workId} onChange={(e) => setWorkId(e.target.value)} placeholder="Todas" options={lk.works.rows.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))} />
-            {eco && <SelectField entity="suppliers" label="Proveedor" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} placeholder="Todos" options={lk.suppliers.rows.map((s) => ({ value: s.id, label: s.name }))} />}
-            <SelectField label="Destino" value={destinationId} onChange={(e) => setDestinationId(e.target.value)} placeholder="Todos" options={lk.locations.rows.map((l) => ({ value: l.id, label: lk.locationName(l.id) }))} data-testid="oc-filter-destination" />
-            <SelectField label="Estado" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus | '')} placeholder="Todos" options={Object.entries(ORDER_STATUS).map(([k, [l]]) => ({ value: k, label: l }))} data-testid="oc-filter-status" />
+            <SelectField entity="works" label="Obra" value={workId} onChange={(e) => { setWorkId(e.target.value); if (exactMatch) updateView(tab, number); }} placeholder="Todas" options={lk.works.rows.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))} />
+            {eco && <SelectField entity="suppliers" label="Proveedor" value={supplierId} onChange={(e) => { setSupplierId(e.target.value); if (exactMatch) updateView(tab, number); }} placeholder="Todos" options={lk.suppliers.rows.map((s) => ({ value: s.id, label: s.name }))} />}
+            <SelectField label="Destino" value={destinationId} onChange={(e) => { setDestinationId(e.target.value); if (exactMatch) updateView(tab, number); }} placeholder="Todos" options={lk.locations.rows.map((l) => ({ value: l.id, label: lk.locationName(l.id) }))} data-testid="oc-filter-destination" />
+            <SelectField label="Estado" value={status} onChange={(e) => { setStatus(e.target.value as OrderStatus | ''); if (exactMatch) updateView(tab, number); }} placeholder="Todos" options={Object.entries(ORDER_STATUS).map(([k, [l]]) => ({ value: k, label: l }))} data-testid="oc-filter-status" />
           </div>
-          {(requestId || quotationId) && (
+          {!exactMatch && (requestId || quotationId) && (
             <div className="bd small" data-testid="oc-filter-link">
               Mostrando órdenes {requestId ? <>del <Link href={`/pedidos/${requestId}`}>pedido</Link></> : null}
               {requestId && quotationId ? ' y ' : ''}

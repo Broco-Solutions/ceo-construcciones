@@ -59,6 +59,12 @@ async function listHistoricalOrders(request: Request) {
 
   const filters: Prisma.Sql[] = [];
   if (number !== undefined) filters.push(Prisma.sql`"number" = ${number}`);
+  if (query.has("supplierId")) {
+    const supplierId = id.parse(query.get("supplierId"));
+    filters.push(query.get("includeUnmatchedSupplier") === "true"
+      ? Prisma.sql`("supplierId" = ${supplierId} OR "supplierId" IS NULL)`
+      : Prisma.sql`"supplierId" = ${supplierId}`);
+  }
   if (supplierName) filters.push(nameMatch(Prisma.sql`"supplierName"`, supplierName));
   if (workName) filters.push(nameMatch(Prisma.sql`"workName"`, workName));
   const where = filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}` : Prisma.empty;

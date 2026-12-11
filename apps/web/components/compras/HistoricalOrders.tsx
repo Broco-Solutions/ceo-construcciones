@@ -20,7 +20,11 @@ const columns: Column<HistoricalOrder>[] = [
   { key: 'status', header: 'Estado', render: () => <HistoricalOrderStatus /> },
 ];
 
-export function HistoricalOrders({ number }: { number?: number }) {
+export function HistoricalOrders({ number, exactMatch }: { number?: number; exactMatch?: boolean }) {
+  return <HistoricalOrderList key={exactMatch ? `match-${number}` : 'filters'} number={number} />;
+}
+
+function HistoricalOrderList({ number }: { number?: number }) {
   const router = useAppRouter();
   const [supplierName, setSupplierName] = useState('');
   const [workName, setWorkName] = useState('');

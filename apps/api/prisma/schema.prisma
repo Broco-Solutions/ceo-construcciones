@@ -78,6 +78,8 @@ enum TaxBasis {
 }
 
 model User {
+  purchaseInvoicesCreated        PurchaseInvoice[]         @relation("PurchaseInvoiceCreatedBy")
+  purchaseInvoicesChanged        PurchaseInvoice[]         @relation("PurchaseInvoiceChangedBy")
   id                             String                @id @default(cuid())
   email                          String                @unique
   name                           String
@@ -269,6 +271,7 @@ model Category {
 }
 
 model Supplier {
+  purchaseInvoices         PurchaseInvoice[]
   id             String          @id @default(cuid())
   code           String          @unique
   name           String
@@ -533,6 +536,7 @@ model QuotationLine {
 }
 
 model PurchaseOrder {
+  purchaseInvoiceLinks PurchaseInvoiceLink[]
   id                String              @id @default(cuid())
   number            Int                 @unique @default(autoincrement())
   supplierId        String
@@ -564,6 +568,7 @@ model PurchaseOrder {
 }
 
 model HistoricalPurchaseOrder {
+  purchaseInvoiceLinks PurchaseInvoiceLink[]
   id           String   @id @default(cuid())
   sourceId     String   @unique
   number       Int      @unique
@@ -804,4 +809,52 @@ model CatalogLoadRun {
   actor        User     @relation("CatalogLoadActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "CatalogLoadRun_actor_fkey")
   summary      Json
   createdAt    DateTime @default(now())
+}
+
+model PurchaseInvoice {
+  id            String    @id @default(cuid())
+  number        String
+  numberKey     String
+  documentType  Int?
+  issuerTaxId   String?
+  issuedAt      DateTime? @db.Date
+  supplierId    String?
+  supplierName  String
+  amount        Decimal?  @db.Decimal(24, 8)
+  currency      String?   @db.VarChar(3)
+  paymentStatus String?
+  identityKey   String?   @unique
+  legacyOrderId String?   @unique
+  sourceData    Json?
+  createdById   String
+  createdAt     DateTime  @default(now())
+  changedById   String
+  changedAt     DateTime  @updatedAt
+
+  supplier  Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy User                  @relation("PurchaseInvoiceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  changedBy User                  @relation("PurchaseInvoiceChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  links     PurchaseInvoiceLink[]
+
+  @@index([supplierId, numberKey])
+  @@index([issuerTaxId, numberKey])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+model PurchaseInvoiceLink {
+  id                        String   @id @default(cuid())
+  invoiceId                 String
+  purchaseOrderId           String?
+  historicalPurchaseOrderId String?
+  allocatedAmount           Decimal? @db.Decimal(24, 8)
+
+  invoice                 PurchaseInvoice          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  purchaseOrder           PurchaseOrder?           @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  historicalPurchaseOrder HistoricalPurchaseOrder? @relation(fields: [historicalPurchaseOrderId], references: [id], onDelete: Restrict)
+
+  @@unique([invoiceId, purchaseOrderId])
+  @@unique([invoiceId, historicalPurchaseOrderId])
+  @@index([purchaseOrderId])
+  @@index([historicalPurchaseOrderId])
 }

@@ -1,4 +1,5 @@
 'use client';
+import { OrderInvoices } from '@/components/compras/OrderInvoices';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -195,7 +196,14 @@ function Detalle() {
         {receiving && canReceive(ord) && <ReceiptForm order={ord} lk={lk} onDone={() => { setReceiving(false); refresh(); }} />}
         <ReceiptHistory key={`r${tick}`} order={ord} lk={lk} />
 
-        {manage && <InvoiceRef order={full!} onSaved={refresh} />}
+        {manage && full && <OrderInvoices onSaved={refresh} order={{
+          orderType: 'OPERATIONAL', orderId: full.id, orderNumber: full.number,
+          supplierId: full.supplierId, supplierName: full.supplier?.name ?? lk.supplierName(full.supplierId),
+          workId: full.workId, workName: full.workId ? lk.workName(full.workId) : null,
+        }} fallback={<InvoiceRef order={full} onSaved={refresh} />} />}
+        {!manage && can('readEconomic') && full?.invoiceNumber && (
+          <Card title="Referencia de factura"><DefList items={[[ 'Número de factura', full.invoiceNumber ]]} /></Card>
+        )}
         {can('readEconomic') && full && <HistoryTimeline key={`h${tick}`} path={`/purchase-orders/${id}/history`} statusMap={ORDER_STATUS} title="Historial de la OC" locationName={lk.locationName} />}
 
         {editing && full && <EditDraft order={full} lk={lk} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}

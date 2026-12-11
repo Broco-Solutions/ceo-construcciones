@@ -1,3 +1,4 @@
+import { canonicalOrderInvoices, canonicalReference, writeIndividualInvoice } from "./purchase-invoices";
 import { listSelection } from "./list-selection";
 import { orderPresentation, orderPdfV2, publicOrderNotes, type OrderPresentation } from "./order-pdf-v2";
 import { z } from "zod";
@@ -375,7 +376,15 @@ async function valuedOrder(
 }
 
 async function publicOrder(order: IncludedOrder, actor: Actor, client: Tx | typeof db = db) {
-  if (actor.role !== "JEFE_OBRA") return valuedOrder(order, client);
+  if (actor.role !== "JEFE_OBRA") {
+    const valued = await valuedOrder(order, client);
+    if (!(await schemaCapabilities()).purchaseInvoices) return valued;
+    const canonical = await client.purchaseOrder.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { purchaseInvoiceLinks: canonicalOrderInvoices },
+    });
+    return { ...valued, ...canonicalReference(canonical.purchaseInvoiceLinks) };
+  }
   return {
     id: order.id,
     number: order.number,
@@ -1008,6 +1017,11 @@ export async function handlerProcurement(
           const old = found(
             await tx.purchaseOrder.findUnique({ where: { id: key } }),
           );
+          if ((await schemaCapabilities()).purchaseInvoices) {
+            await writeIndividualInvoice(tx, actor, key, b);
+            const order = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: key }, include: orderInclude });
+            return publicOrder(order, actor, tx);
+          }
           const result = await tx.purchaseOrder.update({
             where: { id: key },
             data: {

@@ -71,11 +71,29 @@ describe("contrato OpenAPI completo y sincronizado", () => {
     }
     expect(disk.components.schemas).not.toHaveProperty("HistoricalPurchaseOrder");
     expect(disk.paths[routes[0]].get.parameters.map((p: S) => p.name))
-      .toEqual(["page", "pageSize", "number", "supplierName", "workName"]);
+      .toEqual(["page", "pageSize", "number", "supplierName", "workName", "supplierId", "includeUnmatchedSupplier"]);
     for (const route of [routes[0], "/purchase-orders"]) {
       expect(disk.paths[route].get.parameters.find((p: S) => p.name === "number")?.schema)
         .toMatchObject({ type: "integer", minimum: 1 });
     }
+  });
+  it("publica DTO de facturas acotados y las operaciones según perfil", () => {
+    const { get, post } = disk.paths["/purchase-invoices"];
+    const { put } = disk.paths["/purchase-invoices/{id}"];
+    const payment = disk.paths["/purchase-invoices/{id}/payment"].put;
+    expect(get["x-roles"]).toEqual(["GERENCIA", "COMPRAS", "ADMINISTRACION"]);
+    expect(payment["x-roles"]).toEqual(get["x-roles"]);
+    expect(post["x-roles"]).toEqual(["GERENCIA", "COMPRAS"]);
+    expect(put["x-roles"]).toEqual(post["x-roles"]);
+    expect(post.parameters).toContainEqual(expect.objectContaining({ name: "Idempotency-Key", required: true }));
+    expect(resolved(put.requestBody.content["application/json"].schema).required).toContain("changedAt");
+    for (const operation of [get, post, put, payment])
+      expect(operation.responses[503].description).toContain("FEATURE_NOT_ENABLED");
+    const invoiceFields = fieldNames(disk.components.schemas.PurchaseInvoiceDetail);
+    for (const field of ["sourceData", "identityKey", "legacyOrderId", "unitPrice", "notes", "email"])
+      expect(invoiceFields).not.toContain(field);
+    expect(disk.components.schemas).not.toHaveProperty("PurchaseInvoice");
+    expect(disk.components.schemas).not.toHaveProperty("PurchaseInvoiceLink");
   });
   it("documenta todos los recursos y acciones V1 con schemas de éxito y permisos", () => {
     const expected: Record<string, string[]> = {
@@ -86,6 +104,9 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/purchase-orders/quantity-check": ["post"],
       "/historical-purchase-orders": ["get"],
       "/historical-purchase-orders/{id}": ["get"],
+      "/purchase-invoices": ["get", "post"],
+      "/purchase-invoices/{id}": ["get", "put"],
+      "/purchase-invoices/{id}/payment": ["put"],
       "/users": ["get", "post"],
       "/users/{id}": ["patch"],
       "/users/{id}/assignments": ["get", "put"],

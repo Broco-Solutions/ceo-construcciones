@@ -1,5 +1,6 @@
 'use client';
 
+import { OrderInvoices } from '@/components/compras/OrderInvoices';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { HistoricalOrderStatus } from '@/components/compras/HistoricalOrders';
@@ -19,6 +20,7 @@ const columns: Column<Line>[] = [
 ];
 
 function HistoricalOrderDetail() {
+  const { can } = useSession();
   const { id } = useParams<{ id: string }>();
   const result = useApi<{ data: Schemas['HistoricalOrderDetail'] }>(`/historical-purchase-orders/${encodeURIComponent(id)}`);
   const crumb = <Link href="/ordenes?tab=historicas">Volver a órdenes históricas</Link>;
@@ -66,6 +68,10 @@ function HistoricalOrderDetail() {
           )}
         />
       </Card>
+      {can('processPurchases') && <OrderInvoices order={{
+        orderType: 'HISTORICAL', orderId: order.id, orderNumber: order.number,
+        supplierId: order.supplierId, supplierName: order.supplierName, workId: order.workId, workName: order.workName,
+      }} />}
     </Page>
   );
 }

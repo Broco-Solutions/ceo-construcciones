@@ -281,7 +281,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
       });
       expect(await data("ADMINISTRACION", `order-administration/${order}`)).toMatchObject({
         invoiceNumber: "F-sintética",
-        invoiceInfo: { amount: "1100.5", currency: "ARS", paymentStatus: "PENDING" },
+        invoiceInfo: { amount: "1100.5", currency: "ARS", paymentStatus: null },
       });
       expect(
         (

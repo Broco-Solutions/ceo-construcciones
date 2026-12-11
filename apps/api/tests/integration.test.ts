@@ -380,14 +380,16 @@ describe.skipIf(!enabled)(
       );
       expect(o.invoiceLoadedById).toBeTruthy();
       expect(o.invoiceLoadedAt).toBeTruthy();
-      await data(
-        await call(
-          `purchase-orders/${order}/invoice-reference`,
-          "PUT",
-          { invoiceNumber: "A-0002" },
-          buyer,
-        ),
+      const replacement = await call(
+        `purchase-orders/${order}/invoice-reference`,
+        "PUT",
+        { invoiceNumber: "A-0002" },
+        buyer,
       );
+      expect(replacement.status).toBe(409);
+      expect((await replacement.json()).error.code).toBe("USE_PURCHASE_INVOICES");
+      const current = await data(await call(`purchase-orders/${order}`, "GET", undefined, buyer));
+      expect(current.invoiceNumber).toBe("A-0001");
       expect(
         await db.auditLog.count({
           where: {
@@ -396,7 +398,7 @@ describe.skipIf(!enabled)(
             action: "INVOICE_REFERENCE",
           },
         }),
-      ).toBe(2);
+      ).toBe(1);
       expect(
         (
           await db.stockBalance.findUniqueOrThrow({

@@ -15,19 +15,103 @@ import {
   SelectField,
   useToast,
 } from '@/components/ui';
-import { usePaged, useMutation } from '@/lib/hooks';
+import { useApi, usePaged, useMutation } from '@/lib/hooks';
 import { api, type Schemas } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
 import { ORDER_STATUS } from '@/components/compras/common';
+import { InvoiceForm, invoiceMoney, orderLabel } from '@/components/compras/InvoiceForm';
+import { InvoiceDetail, InvoicePayment } from '@/components/compras/OrderInvoices';
 export default function Administration() {
   const { can } = useSession();
   return (
     <RequirePerm ok={can('invoiceAdmin')}>
-      <Orders />
+      <Invoices />
     </RequirePerm>
   );
 }
+type InvoiceRow = Schemas['PurchaseInvoiceListItem'];
+type InvoiceLink = Schemas['PurchaseInvoiceOrderLink'];
+
+function Invoices() {
+  const { can } = useSession();
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [purchase, setPurchase] = useState<InvoiceLink>();
+  const [number, setNumber] = useState('');
+  const [supplierName, setSupplierName] = useState('');
+  const [workName, setWorkName] = useState('');
+  const [orderNumber, setOrderNumber] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState('');
+  const exact = orderNumber.trim().replace(/^OC-/i, '');
+  const validOrder = !exact || (/^\d+$/.test(exact) && Number(exact) > 0 && Number(exact) <= 2147483647);
+  const list = usePaged<InvoiceRow>('/purchase-invoices', {
+    number: number.trim(), supplierName: supplierName.trim(), workName: workName.trim(),
+    orderNumber: validOrder ? exact : undefined, paymentStatus,
+  });
+  if (list.error?.code === 'FEATURE_NOT_ENABLED') return <Orders />;
+  const edit = can('processPurchases');
+  const works = (row: InvoiceRow) => [...new Set(row.links.map((link) => link.workName).filter(Boolean))].join(', ') || 'Sin obra informada';
+  function select(id: string) {
+    setAdding(false);
+    setSelected(id);
+    setPurchase(undefined);
+  }
+  return (
+    <Page title="Factura y pago informativo" crumb="Compras" actions={edit && !adding &&
+      <Button onClick={() => { select(''); setAdding(true); }}>Agregar factura</Button>}>
+      <Card bodyClass="">
+        <div className="filters">
+          <TextField label="Buscar número de factura" type="search" maxLength={500} value={number} onChange={(event) => setNumber(event.target.value)} />
+          <TextField label="Proveedor" type="search" maxLength={500} value={supplierName} onChange={(event) => setSupplierName(event.target.value)} />
+          <TextField label="Obra" type="search" maxLength={500} value={workName} onChange={(event) => setWorkName(event.target.value)} />
+          <TextField label="Número de OC" type="search" value={orderNumber} onChange={(event) => setOrderNumber(event.target.value)}
+            error={validOrder ? undefined : 'Ingresá un número de OC válido.'} />
+          <SelectField label="Pago informativo" value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}
+            placeholder="Todos" options={[{ value: 'PENDING', label: 'Pendiente' }, { value: 'PAID', label: 'Pagado' }, { value: 'UNKNOWN', label: 'No informado' }]} />
+        </div>
+        {validOrder && (list.loading || (!list.data && !list.error) ? <Loading /> : list.error ? <ErrorBox error={list.error} onRetry={list.reload} /> :
+          <>
+            <DataTable rows={list.rows} rowKey={(row) => row.id} onRowClick={(row) => select(row.id)}
+              columns={[
+                { key: 'number', header: 'Número de factura', render: (row) => row.number },
+                { key: 'supplier', header: 'Proveedor', render: (row) => row.supplierName },
+                { key: 'orders', header: 'Órdenes vinculadas', render: (row) => row.orderCount },
+                { key: 'works', header: 'Obras vinculadas', render: works },
+                { key: 'amount', header: 'Importe total', render: (row) => invoiceMoney(row.amount, row.currency) },
+                { key: 'payment', header: 'Pago informativo', render: (row) => <InvoicePayment status={row.paymentStatus} /> },
+              ]}
+              mobile={(row) => <DefList items={[
+                ['Factura', row.number], ['Proveedor', row.supplierName], ['Órdenes vinculadas', row.orderCount],
+                ['Obras vinculadas', works(row)], ['Importe total', invoiceMoney(row.amount, row.currency)],
+                ['Pago informativo', <InvoicePayment status={row.paymentStatus} />],
+              ]} />}
+            />
+            <PagerBar pagination={list.pagination} page={list.page} setPage={list.setPage} />
+          </>)}
+      </Card>
+      {adding && <InvoiceForm onCancel={() => setAdding(false)} onSaved={(invoice) => { select(invoice.id); list.reload(); }} />}
+      {selected && <InvoiceDetail key={selected} id={selected} edit={edit} onSaved={list.reload} onClose={() => select('')} onOrder={setPurchase} />}
+      {purchase && <InvoicePurchase key={purchase.orderId} link={purchase} onClose={() => setPurchase(undefined)} />}
+    </Page>
+  );
+}
+
+function InvoicePurchase({ link, onClose }: { link: InvoiceLink; onClose: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const result = useApi<{ data: Schemas['AdministrativeOrder'] }>(link.orderType === 'OPERATIONAL'
+    ? `/order-administration/${encodeURIComponent(link.orderId)}` : null);
+  useEffect(() => { if (result.data) heading.current?.focus(); }, [result.data]);
+  return <Card title={orderLabel(link)} actions={<Button variant="ghost" onClick={onClose}>Cerrar orden</Button>}>
+    {link.orderType === 'HISTORICAL' ? <DefList items={[
+      ['Orden de compra', `OC-${link.orderNumber}`],
+      ['Obra', link.workName || 'Sin obra informada'],
+      ['Estado de la OC', 'Recibida · Histórica'],
+    ]} /> : result.error ? <ErrorBox error={result.error} onRetry={result.reload} /> :
+      result.data ? <PurchaseData order={result.data.data} heading={heading} /> : <Loading />}
+  </Card>;
+}
+
 function Orders() {
   const list = usePaged<Schemas['AdministrativeOrder']>(
       '/order-administration',
@@ -165,24 +249,7 @@ function Invoice({
   return (
     <Card title={`OC-${order.number} · ${order.supplier.name}`}>
       <div className="stack">
-        <section>
-          <h3 ref={purchaseHeading} tabIndex={-1}>Datos de la compra</h3>
-          <DefList items={[
-            ['Orden de compra', `OC-${order.number}`],
-            ['Proveedor', order.supplier.name],
-            ['Obra', order.work ? `${order.work.code} · ${order.work.name}` : 'Compra general'],
-            ['Fecha de la OC', formatDateTime(order.createdAt)],
-            ['Estado de la OC', ORDER_STATUS[order.status][0]],
-          ]} />
-          <b>Materiales comprados</b>
-          {order.items.length ? (
-            <ul>
-              {order.items.map((item, index) => (
-                <li key={index}>{item.description} · {formatQty(item.quantity, item.unit)}</li>
-              ))}
-            </ul>
-          ) : <p className="small muted">Sin materiales registrados.</p>}
-        </section>
+        <PurchaseData order={order} heading={purchaseHeading} />
         <section>
           <h3>Referencia de factura</h3>
           <DefList items={[
@@ -274,5 +341,28 @@ function Invoice({
         </p>
       </Confirm>
     </Card>
+  );
+}
+
+function PurchaseData({ order, heading }: { order: Schemas['AdministrativeOrder']; heading?: React.RefObject<HTMLHeadingElement | null> }) {
+  return (
+        <section>
+          <h3 ref={heading} tabIndex={-1}>Datos de la compra</h3>
+          <DefList items={[
+            ['Orden de compra', `OC-${order.number}`],
+            ['Proveedor', order.supplier.name],
+            ['Obra', order.work ? `${order.work.code} · ${order.work.name}` : 'Compra general'],
+            ['Fecha de la OC', formatDateTime(order.createdAt)],
+            ['Estado de la OC', ORDER_STATUS[order.status][0]],
+          ]} />
+          <b>Materiales comprados</b>
+          {order.items.length ? (
+            <ul>
+              {order.items.map((item, index) => (
+                <li key={index}>{item.description} · {formatQty(item.quantity, item.unit)}</li>
+              ))}
+            </ul>
+          ) : <p className="small muted">Sin materiales registrados.</p>}
+        </section>
   );
 }
