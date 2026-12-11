@@ -57,7 +57,7 @@ Riesgos identificados: casi todos los renglones no tienen unidad estructurada, m
 
 | Fase | Objetivos | Dependencia | Prioridad |
 |---|---|---|---|
-| 1. Preparación | 11A | JSON oficial y código actual | Crítica — siguiente misión |
+| 1. Preparación | 11A | JSON oficial y código actual | Crítica — solución aprobada |
 | 2. Compras y facturas | 11B, 12A–12C | Resultado 11A; diseño mínimo coordinado | Crítica/alta |
 | 3. Móvil y seguridad | 13, 14, 15 | Puede avanzar en paralelo sin editar simultáneamente los mismos archivos; 15 integra 13 y 12 | Alta |
 | 4. Transición | 11C–11E | Histórico, facturas, móvil y seguridad verificados; respaldo y autorización | Crítica |
@@ -72,22 +72,26 @@ Formato: `Estado: Por verificar / En análisis / Requiere ajuste / Bloqueado / V
 
 ### Fase 1 — Preparación de la migración (ID 11A)
 
-Responsables: Ramiro y Tomás; Codex realiza análisis técnico. **Primera misión: sólo lectura, sin implementación ni escritura productiva.**
+El analista senior de Broco realizó el análisis funcional y técnico y Ramiro aprobó la solución de histórico separado para 11B. Los controles documentales de la fuente y la conciliación de registros requieren su evidencia de corte.
 
 - [ ] **11A.1 — Inventario verificable y diagnóstico de fuente.** Leer el JSON completo; registrar nombre, hash SHA-256, fecha de corte si consta, claves, conteos y relaciones; separar datos de OC, facturas, conciliaciones, gastos, proveedores, obras y auditoría. Comparar con el inventario preliminar y explicar diferencias. Mantener identificadores originales y no publicar datos personales.
 - [ ] **11A.2 — Conciliación con el sistema actual.** Leer esquema, módulos de compras/recepciones/facturas, importadores, numeración, permisos, reportes, catálogos y pruebas en main. Reutilizar entidades por identificador inequívoco; listar coincidencias seguras, ambigüedades, faltantes, duplicados, obras generales y referencias huérfanas. No inventar cliente, destino, unidad, cantidad ni importe.
 - [ ] **11A.3 — Propuesta mínima y plan reproducible.** Entregar informe de mapeo origen→destino por entidad/campo, estrategia de histórico sin impacto en stock, relaciones de facturas, reglas de numeración, tratamiento de gastos/conciliaciones, requisitos de adaptación, casos de prueba y bloqueos. Proponer procedimiento con previsualización/dry-run, reintentos sin duplicados, evidencia y reversión. Solicitar decisión sólo en ambigüedades que afecten integridad o uso real.
 
 **Cierre de fase:** informe revisado por Broco con conteos comprobados, casos conflictivos y decisiones pendientes explícitas. No ejecutar cargas ni cambiar código durante 11A. 
-**Estado inicial:** pendiente de análisis reproducible sobre el JSON y código vigentes.
+**Estado al 11/12/2026:** solución aprobada. El diagnóstico sobre el JSON original no se repitió en 11B.
 
 ### Fase 2 — Adecuación de Compras y Facturas
 
 #### ID 11B — Compatibilidad con órdenes históricas
 
 - [ ] **11B.1 — Consulta de histórico.** Preservar número y fecha originales (si existen), proveedor, obra, descripción libre, cantidades/unidades tal como constan, observaciones, referencias e importes disponibles. Distinguir desconocido de cero. Permitir consulta aunque falte correspondencia de material; evitar crear artículos ficticios o duplicar el catálogo. Conservar origen del registro y estado legado.
-- [ ] **11B.2 — Cierre histórico sin stock.** Las OC anteriores se muestran recibidas/cerradas por migración, diferenciadas del circuito real. No crear recepciones físicas, remitos, saldos ni movimientos de inventario artificiales. Excluir el histórico migrado de cálculos operativos de faltantes, pendientes de recibir y demás métricas cuando corresponda; preservar consultas históricas. Las nuevas OC conservan las reglas actuales de emisión, precio pendiente, recepciones y cancelación.
+- [x] **11B.2 — Cierre histórico sin stock.** Las OC anteriores se muestran recibidas/cerradas por migración, diferenciadas del circuito real. No crear recepciones físicas, remitos, saldos ni movimientos de inventario artificiales. Excluir el histórico migrado de cálculos operativos de faltantes, pendientes de recibir y demás métricas cuando corresponda; preservar consultas históricas. Las nuevas OC conservan las reglas actuales de emisión, precio pendiente, recepciones y cancelación.
 - [ ] **11B.3 — Numeración e integridad.** Mantener números originales sin colisionar con existentes y continuar la numeración desde el corte: 1792 es la referencia del archivo actual, no un valor fijo; verificar máximo real, reservas y posibles operaciones posteriores o números ya utilizados. Probar emisión concurrente de dos compradores, conservación de fechas, búsquedas e inmutabilidad de documentos históricos existentes.
+
+**Estado al 11/12/2026.** Codex implementó y validó localmente el histórico separado, la consulta por número, proveedor u obra y el detalle en Órdenes de compra. El listado distingue las OC «Recibida · Histórica» y las pruebas compararon recepciones, stock, reservas, reportes y faltantes antes y después de incorporar registros sintéticos. [Evidencia técnica del ID 11B](ESTADO-PROYECTO.md#11122026--id-11b--histórico-de-órdenes-de-compra).
+
+Los gastos históricos del Excel quedan excluidos de la importación de OC. El JSON original se conserva fuera del repositorio. Los PDF de factura se usarán para extraer datos y se descartan tras el procesamiento. La gestión y vinculación de facturas corresponde al ID 12. La conciliación con registros reales y la continuidad de numeración compartida quedan pendientes del corte, por lo que el ID 11B sigue abierto.
 
 **Cierre:** Alejo puede localizar el histórico por número, proveedor y obra; se preserva la información disponible sin contaminar inventario ni informes. Implementación en base local aislada antes de migrar.
 
@@ -182,7 +186,8 @@ Responsables: Ramiro y Tomás; Codex realiza análisis técnico. **Primera misi�
 |---|---|---|---|---|
 | 10/12/2026 | 03 | Formato del PDF comercial aprobado visualmente en reunión; otras validaciones se conservan en checklist. | Alejo, transcripción 00:09:42. | No rediseñar el formato sin solicitud. |
 | 10/12/2026 | 11–18 | Plan registrado. JSON oficial confirmado; compartir OC móvil confirmado. Sin ejecución de migración ni desarrollos nuevos por este registro. | Ramiro / reunión y aclaraciones posteriores. | 11A.1–11A.3: diagnóstico de sólo lectura. |
-
 | 10/12/2026 | 16 | Criterio funcional validado: composiciones, consumos y rendimientos originales del BASE confiables por uso histórico; no redondear. La vigencia de importes monetarios se trata por separado. | Confirmación posterior de Ramiro sobre lo expresado por Alejo. | Extraer y conciliar en 16A–16C, conservando valores exactos; no repetir una validación general. |
+| 11/12/2026 | 11A | Análisis funcional y técnico realizado. Solución aprobada. | Analista senior de Broco y Ramiro. | Conciliar los registros reales al preparar el corte. |
+| 11/12/2026 | 11B | Consulta histórica y aislamiento de stock validados técnicamente con datos sintéticos. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-11b--histórico-de-órdenes-de-compra). | ID 12 para facturas. Conciliación y numeración definitiva al corte. |
 
-**Próxima misión:** ID 11A — análisis de la fuente Firebase y del sistema actual. Entregar diagnóstico verificable y propuesta de adaptación antes de implementar 11B/12. Las demás casillas comienzan pendientes; no cerrar tareas por antecedentes sin comprobar.
+**Siguiente dependencia del ciclo:** ID 12 para gestión y vinculación de facturas. La preparación del corte conserva sus requisitos de conciliación, respaldo verificable y autorización.

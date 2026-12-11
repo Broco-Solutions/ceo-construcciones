@@ -1,21 +1,52 @@
 'use client';
 import { useAppRouter } from '@/lib/navigation';
 import Link from 'next/link';
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { Page, RequirePerm } from '@/components/shell';
-import { Card, DataTable, Empty, ErrorBox, Loading, Mono, PagerBar, SelectField, type Column } from '@/components/ui';
-import { usePaged } from '@/lib/hooks';
+import { Button, Card, DataTable, Empty, ErrorBox, Loading, PagerBar, SelectField, Tabs, TextField, type Column } from '@/components/ui';
+import { useApi, usePaged } from '@/lib/hooks';
+import type { Page as ApiPage } from '@/lib/api';
+import { HistoricalOrders } from '@/components/compras/HistoricalOrders';
 import { useSession } from '@/lib/session';
 import { formatDateTime } from '@/lib/format';
 import { LookupGate, ORDER_STATUS, StatusPill, useLookups, type OrderStatus, type VisibleOrder } from '@/components/compras/common';
+
+type OrderTab = 'operativas' | 'historicas';
+const orderTabs: { key: OrderTab; label: string }[] = [
+  { key: 'operativas', label: 'Operativas' },
+  { key: 'historicas', label: 'Históricas' },
+];
+
+function OtherOrderMatch({ tab, number, onOpen }: { tab: OrderTab; number: number; onOpen: () => void }) {
+  const label = tab === 'historicas' ? 'Históricas' : 'Operativas';
+  const result = useApi<ApiPage<{ id: string }>>(
+    tab === 'historicas' ? '/historical-purchase-orders' : '/purchase-orders',
+    { number, pageSize: 1 },
+  );
+  if (result.loading) return <p className="bd small muted" role="status">Buscando en {label}…</p>;
+  if (result.error) return <div className="bd"><ErrorBox error={result.error} onRetry={result.reload} /></div>;
+  if (!result.data?.pagination.total) return null;
+
+  return <div className="bd small"><Button variant="sec" size="sm" onClick={onOpen}>Ver coincidencia en {label}</Button></div>;
+}
+
+function parseOrderNumber(value: string) {
+  const match = /^(?:OC-)?(\d+)$/i.exec(value.trim());
+  const number = Number(match?.[1]);
+  return number > 0 && number <= 2147483647 ? number : undefined;
+}
 
 function Ordenes() {
   const sp = useSearchParams();
   const router = useAppRouter();
   const { can } = useSession();
   const eco = can('readEconomic');
+  const tab: OrderTab = eco && sp.get('tab') === 'historicas' ? 'historicas' : 'operativas';
+  const number = parseOrderNumber(sp.get('number') ?? '');
+  const [numberInput, setNumberInput] = useState(sp.get('number') ?? '');
+  const [numberError, setNumberError] = useState('');
   const lk = useLookups({ suppliers: true });
   const [workId, setWorkId] = useState(sp.get('workId') ?? '');
   const [supplierId, setSupplierId] = useState('');
@@ -24,16 +55,39 @@ function Ordenes() {
   // Vínculos desde pedido/cotización (p. ej. advertencia de OC existentes).
   const requestId = sp.get('requestId') ?? '';
   const quotationId = sp.get('quotationId') ?? '';
+  function updateView(nextTab: OrderTab, searchNumber: number | undefined) {
+    const url = new URL(window.location.href);
+    if (nextTab === 'historicas') url.searchParams.set('tab', 'historicas');
+    else url.searchParams.delete('tab');
+    if (searchNumber) url.searchParams.set('number', String(searchNumber));
+    else url.searchParams.delete('number');
+    window.history.replaceState(null, '', url);
+  }
+
+  function searchNumber(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = parseOrderNumber(numberInput);
+    if (numberInput.trim() && !parsed) {
+      setNumberError('Ingresá un número de OC válido, por ejemplo 1234 u OC-1234.');
+      return;
+    }
+    setNumberError('');
+    updateView(tab, parsed);
+  }
+
   // Todos los filtros se aplican en el servidor antes de paginar; pagination.total es el total filtrado.
-  const list = usePaged<VisibleOrder>('/purchase-orders', {
+  const filters = {
+    number,
     workId: workId || undefined,
     supplierId: (eco && supplierId) || undefined,
     status: status || undefined,
     destinationId: destinationId || undefined,
     requestId: requestId || undefined,
     quotationId: quotationId || undefined,
-  });
+  };
+  const list = usePaged<VisibleOrder>(tab === 'operativas' ? '/purchase-orders' : null, filters);
   const rows = list.rows;
+  const otherTab = tab === 'historicas' ? 'operativas' : 'historicas';
 
   const cols: Column<VisibleOrder>[] = [
     { key: 'n', header: 'N.º', render: (o) => <span className="mono" style={{ whiteSpace: 'nowrap' }}>OC-{o.number}</span> },
@@ -56,7 +110,29 @@ function Ordenes() {
         )
       }
     >
-      <LookupGate lk={lk}>
+      <Card bodyClass="">
+        {eco && <Tabs tabs={orderTabs} value={tab} onChange={(nextTab) => updateView(nextTab, number)} />}
+        <form className="filters" onSubmit={searchNumber}>
+          <TextField
+            label="Número de OC"
+            type="search"
+            value={numberInput}
+            onChange={(event) => { setNumberInput(event.target.value); setNumberError(''); }}
+            placeholder="Ej. OC-1234"
+            error={numberError}
+          />
+          <Button type="submit" variant="sec">Buscar</Button>
+          {number && <Button variant="ghost" onClick={() => {
+            setNumberInput('');
+            setNumberError('');
+            updateView(tab, undefined);
+          }}>Limpiar número</Button>}
+        </form>
+        {eco && number && (
+          <OtherOrderMatch key={`${otherTab}-${number}`} tab={otherTab} number={number} onOpen={() => updateView(otherTab, number)} />
+        )}
+      </Card>
+      {tab === 'historicas' ? <HistoricalOrders number={number} /> : <LookupGate lk={lk}>
         <Card bodyClass="">
           <div className="filters">
             <SelectField entity="works" label="Obra" value={workId} onChange={(e) => setWorkId(e.target.value)} placeholder="Todas" options={lk.works.rows.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))} />
@@ -77,7 +153,7 @@ function Ordenes() {
           ) : list.loading && !list.data ? (
             <Loading />
           ) : (
-            <DataTable collection={{resource:"purchase-orders",filters:{workId:workId||undefined,supplierId:(eco&&supplierId)||undefined,status:status||undefined,destinationId:destinationId||undefined,requestId:requestId||undefined,quotationId:quotationId||undefined},total:list.pagination?.total,reload:list.reload}}
+            <DataTable collection={{resource:"purchase-orders", filters, total:list.pagination?.total, reload:list.reload}}
               rows={rows}
               rowKey={(o) => o.id}
               onRowClick={(o) => router.push(`/ordenes/${o.id}`)}
@@ -98,7 +174,7 @@ function Ordenes() {
           )}
           <PagerBar pagination={list.pagination} page={list.page} setPage={list.setPage} />
         </Card>
-      </LookupGate>
+      </LookupGate>}
     </Page>
   );
 }

@@ -16,6 +16,7 @@ import { type Actor, requireRoles, requireWork } from "../core/auth";
 import { ApiError } from "../core/errors";
 import {
   id,
+  orderNumber,
   text,
   decimal,
   money,
@@ -795,6 +796,7 @@ export async function handlerProcurement(
     if (method === "GET" && s.length === 1) {
       const where: Prisma.PurchaseOrderWhereInput = {
         ...listSelection(q),
+        number: q.has("number") ? orderNumber.parse(q.get("number")) : undefined,
         workId: q.get("workId") || undefined,
         supplierId: q.get("supplierId") || undefined,
         requestId: q.get("requestId") || undefined,

@@ -5,6 +5,8 @@ import { db, type Tx } from "../core/db";
 import { type Actor, requireWork } from "../core/auth";
 
 export const id = z.string().min(1).max(100);
+export const orderNumber = z.string().regex(/^\d+$/)
+  .pipe(z.coerce.number().int().positive().max(2147483647));
 export const text = z.string().trim().min(1).max(500);
 /** Ignore presentation separators in numeric fiscal identifiers, never invent
  * an identifier or infer a person from their name. */

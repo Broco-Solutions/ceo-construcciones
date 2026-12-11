@@ -12,6 +12,7 @@ El esquema versionado está en `apps/api/prisma/schema.prisma`; la migración in
 | Cómputo/APU | ApuItem, ApuMaterial, Computation, ComputationLine |
 | Presupuestos | Budget, BudgetVersion, BudgetMaterial |
 | Pedidos y compras | MaterialRequest, RequestLine, Quotation, QuotationLine, PurchaseOrder, PurchaseOrderLine |
+| Histórico de compras | HistoricalPurchaseOrder |
 | Recepciones | Receipt, ReceiptLine |
 | Inventario | StockBalance, Reservation, StockMovement |
 | Trazabilidad | AuditLog, IdempotencyRecord |
@@ -19,6 +20,14 @@ El esquema versionado está en `apps/api/prisma/schema.prisma`; la migración in
 AuthAttempt identifica clientes de login mediante hash de token opaco; no impone un bloqueo por cuenta. Su índice resetAt permite purgar contadores vencidos por lotes. ApuItem admite cero ApuMaterial para análisis exclusivamente de mano de obra; no se genera demanda material en ese caso.
 
 Los IDs son internos e inmutables; el código visible de APU admite duplicados. La numeración de OC usa una secuencia PostgreSQL y una restricción única: puede tener huecos, nunca implica una secuencia contable sin saltos. Catálogos y obras tienen código externo único para importaciones repetibles. No hay topes artificiales de obras/materiales.
+
+## Órdenes de compra históricas
+
+`HistoricalPurchaseOrder` guarda las OC cerradas de CEO Obras. `sourceId` y el número original son únicos en el histórico. El número debe ser positivo y su coordinación con el numerador operativo se resolverá al corte. Los nombres de proveedor y obra conservan el texto original, incluso si está vacío. Sus vínculos con el catálogo son opcionales y con eliminación restrictiva, igual que el vínculo obligatorio al usuario que incorporó el registro.
+
+`recordedAt` corresponde al registro original. `importedAt` identifica la incorporación al sistema nuevo. `sourceData` conserva los campos históricos admitidos y los renglones como cadenas, incluidas cantidades decimales, guiones y unidades vacías. La fecha indicada en origen se conserva como texto. Los comprobantes y sus PDF quedan fuera de esta entidad.
+
+La entidad tiene consultas de sólo lectura para Gerencia, Compras y Cómputo. El listado proyecta cabeceras y el detalle devuelve los renglones originales. La separación de `PurchaseOrder` y `PurchaseOrderLine` permite consultar el histórico cerrado sin registrar recepciones, afectar existencias o reservas ni alterar los informes operativos. La migración aditiva `20261211000100_historical_purchase_orders` crea la tabla, índices y restricciones. Hasta aplicarla, las rutas históricas responden `503 FEATURE_NOT_ENABLED`.
 
 ## Cantidades y economía
 
@@ -71,4 +80,4 @@ La importación inicial admite únicamente altas: los duplicados existentes, den
 
 Para órdenes abiertas de CEO Obras, el adaptador debe exportar exclusivamente las cantidades **pendientes de recibir en el sistema nuevo**, con precio normalizado explícito por unidad base. Las líneas de una OC deben compartir proveedor, moneda, IVA, destino y obra. Se importan emitidas, con numeración interna nueva y referencia al código original en observaciones; no incrementan existencias ni simulan recepciones históricas. Los saldos físicos reales entran por `initial-stock` a partir del recuento entregado por CEO. Cada fila de ese inventario requiere un identificador estable del recuento y motivo. Sólo se admite una apertura por material y ubicación: se rechazan pares repetidos dentro del archivo y pares con movimientos previos o saldo físico/reservado existente, incluso si cambia el identificador externo. La validación se repite dentro de la transacción serializable; las correcciones posteriores requieren un ajuste con motivo. Los proveedores con distinta clave externa e identificación fiscal repetida también se informan por fila antes de confirmar.
 
-El histórico completo de CEO Obras se conserva fuera de la base nueva como exportación abierta, con archivo original, fecha de extracción, responsable, formato y control de integridad SHA-256. No se ejecutó una migración real: los formatos de origen, fecha de corte, cantidades pendientes y stock contado siguen sujetos a entrega y validación de CEO. No hay sincronización automática.
+La exportación original completa de CEO Obras se conserva fuera del repositorio, con archivo original, fecha de extracción, responsable, formato y control de integridad SHA-256. No se ejecutó una migración real: los formatos de origen, fecha de corte, cantidades pendientes y stock contado siguen sujetos a entrega y validación de CEO. No hay sincronización automática.

@@ -135,7 +135,7 @@ for (const enumeration of Prisma.dmmf.datamodel.enums)
   });
 for (const model of Prisma.dmmf.datamodel.models) {
   if (
-    ["Session", "AuthAttempt", "IdempotencyRecord", "CodeCounter"].includes(
+    ["Session", "AuthAttempt", "IdempotencyRecord", "CodeCounter", "HistoricalPurchaseOrder"].includes(
       model.name,
     )
   )
@@ -424,6 +424,32 @@ add(
 );
 extend("RequestDetail", "MaterialRequest", { lines: arr(ref("RequestLine")) });
 extend("QuotationDetail", "Quotation", { lines: arr(ref("QuotationLine")) });
+const purchaseOrderNumber = { type: "integer", minimum: 1, maximum: 2147483647 };
+const historicalOrderFields = {
+  id,
+  number: purchaseOrderNumber,
+  supplierName: str,
+  workName: str,
+  supplierId: nullable(id),
+  workId: nullable(id),
+  recordedAt: { type: "string", format: "date-time" },
+};
+add("HistoricalOrderListItem", obj(historicalOrderFields));
+add("HistoricalOrderLine", obj({ desc: str, cant: str, unit: str }));
+add("HistoricalOrderDetail", obj({
+  ...historicalOrderFields,
+  sourceId: str,
+  originalStatus: str,
+  originalDate: str,
+  actualDeliveryDate: nullable(str),
+  responsible: str,
+  category: str,
+  comment: str,
+  notes: str,
+  internalNotes: arr(obj({ ts: { type: "number" }, txt: str })),
+  lines: arr(ref("HistoricalOrderLine")),
+  importedAt: { type: "string", format: "date-time" },
+}));
 extend("OrderLineDetail", "PurchaseOrderLine", {
   priceEstimated: bool,
   pendingQuantity: dec,
@@ -1897,6 +1923,28 @@ operation(
     description: "Consulta sin escritura. Suma órdenes emitidas, parcialmente recibidas y recibidas en unidad base, excluyendo la OC indicada si pertenece a la obra. referenceVersionId nulo indica que no hay referencia; planned y excess nulos indican material no previsto en una referencia completa.",
   },
 );
+const historicalNameFilter = {
+  type: "string",
+  maxLength: 200,
+  description: "Coincidencia parcial sobre el nombre original, sin distinguir mayúsculas ni acentos.",
+};
+operation("/historical-purchase-orders", "get", "Listar órdenes de compra históricas", ref("HistoricalOrderListItem"), {
+  roles: commercial,
+  list: true,
+  queries: [q("number", purchaseOrderNumber), q("supplierName", historicalNameFilter), q("workName", historicalNameFilter)],
+  description: "Órdenes cerradas de CEO Obras, ordenadas por número e ID descendentes.",
+});
+operation("/historical-purchase-orders/{id}", "get", "Consultar orden de compra histórica", ref("HistoricalOrderDetail"), {
+  roles: commercial,
+  description: "Datos y renglones originales de una orden de CEO Obras.",
+});
+for (const path of ["/historical-purchase-orders", "/historical-purchase-orders/{id}"]) {
+  paths[path].get.responses[503] = {
+    ...errors[503],
+    description: "FEATURE_NOT_ENABLED si la migración del histórico aún no está aplicada.",
+  };
+}
+
 for (const [resource, detail, input, writeRoles, queries] of [
   [
     "requests",
@@ -1924,6 +1972,7 @@ for (const [resource, detail, input, writeRoles, queries] of [
       "requestId",
       "quotationId",
       "destinationId",
+      "number",
     ],
   ],
 ] as const) {
@@ -1941,7 +1990,7 @@ for (const [resource, detail, input, writeRoles, queries] of [
                   ? "PurchaseOrderStatus"
                   : "QuotationStatus",
             )
-          : str,
+          : name === "number" ? purchaseOrderNumber : str,
       ),
     ),
   });

@@ -5,6 +5,7 @@
 // jefe.pw con contraseñas aleatorias. Es idempotente: reutiliza registros existentes por código/email.
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const base = (process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
@@ -71,7 +72,7 @@ const cem = await ensure('/materials', '/materials', byCode('CEM-001'), { code: 
 await ensure('/materials', '/materials', byCode('CAL-001'), { code: 'CAL-001', name: 'Cal hidráulica', unitId: kg.id, categoryId: rev.id });
 await ensure('/materials', '/materials', byCode('ARE-001'), { code: 'ARE-001', name: 'Arena fina', unitId: m3.id, categoryId: rev.id });
 await ensure(`/presentations?materialId=${cem.id}`, '/presentations', (p) => p.name === 'Bolsa 50 kg', { materialId: cem.id, name: 'Bolsa 50 kg', baseQuantity: '50' });
-await ensure('/suppliers', '/suppliers', byCode('PROV-DEMO-1'), { code: 'PROV-DEMO-1', name: 'Corralón Demo Sur' });
+const supplier = await ensure('/suppliers', '/suppliers', byCode('PROV-DEMO-1'), { code: 'PROV-DEMO-1', name: 'Corralón Demo Sur' });
 await ensure('/suppliers', '/suppliers', byCode('PROV-DEMO-CMP2'), { code: 'PROV-DEMO-CMP2', name: 'Proveedor Demo Oeste' });
 await ensure('/locations', '/locations', byCode('GAL-01'), { code: 'GAL-01', name: 'Galpón Demo Central', kind: 'WAREHOUSE' });
 await ensure('/locations', '/locations', byCode('PAT-01'), { code: 'PAT-01', name: 'Patio Demo', kind: 'YARD' });
@@ -89,5 +90,46 @@ for (const [file, email, name, role] of [
   if (!u) u = (await call('POST', '/users', { email, name, role, password: secret(file) })).data;
   else if (!existsSync(join(dir, file))) throw new Error(`${email} existe pero falta ${file}`);
   if (role === 'JEFE_OBRA') await call('PUT', `/users/${u.id}/assignments`, { workIds: [work.id] });
+}
+// El histórico se prepara por Prisma en el stack E2E con base explícita.
+if (process.env.DATABASE_URL) {
+  const target = new URL(process.env.DATABASE_URL);
+  if (!['localhost', '127.0.0.1'].includes(target.hostname) || !target.pathname.includes('test'))
+    throw new Error('El histórico E2E requiere PostgreSQL aislado en loopback');
+  const require = createRequire(new URL('../../api/package.json', import.meta.url));
+  const { PrismaClient } = require('@prisma/client');
+  const db = new PrismaClient();
+  try {
+    const actor = (await call('GET', '/auth/me')).data;
+    const recordedAt = new Date('2021-06-15T12:34:56Z');
+    const source = {
+      num: 'OC-7321', numOCPDF: 7321, ts: recordedAt.getTime(), estado: 'cerrada',
+      fecha: '15/06/2021', responsable: 'Responsable sintético', rubro: 'Revoques',
+      comentario: 'Comentario original sintético', notas: '',
+    };
+    for (const fixture of [
+      {
+        sourceId: 'e2e-historical-order-7321', number: 7321,
+        supplierName: 'Áridos Sintéticos', workName: 'Ampliación Histórica Norte',
+        supplierId: supplier.id, workId: work.id,
+        sourceData: { ...source, items: [
+          { desc: 'Árido original para relleno', cant: '12,50', unit: '' },
+          { desc: 'Material libre sin medición', cant: '-', unit: 'un' },
+        ] },
+      },
+      {
+        sourceId: 'e2e-historical-order-7322', number: 7322, supplierName: '', workName: '',
+        sourceData: { ...source, num: 'OC-7322', numOCPDF: 7322 },
+      },
+    ]) {
+      await db.historicalPurchaseOrder.upsert({
+        where: { sourceId: fixture.sourceId },
+        create: { ...fixture, recordedAt, importedById: actor.id },
+        update: {},
+      });
+    }
+  } finally {
+    await db.$disconnect();
+  }
 }
 console.log('Seed E2E listo: catálogo, ubicaciones, obra y usuarios sintéticos.');

@@ -103,6 +103,7 @@ model User {
   invoiceInfoChanges             OrderInvoiceInfo[]
   referenceLaborRates            LaborRate[]           @relation("LaborRateAuthor")
   catalogLoadRuns                CatalogLoadRun[]      @relation("CatalogLoadActor")
+  historicalPurchaseOrders       HistoricalPurchaseOrder[]
 }
 
 model Session {
@@ -146,6 +147,7 @@ model Work {
   purchaseOrders PurchaseOrder[]
   reservations   Reservation[]
   movements      StockMovement[]
+  historicalPurchaseOrders HistoricalPurchaseOrder[]
 
   @@index([clientId])
 }
@@ -282,6 +284,7 @@ model Supplier {
   prices         MaterialPrice[]
   quotations     Quotation[]
   purchaseOrders PurchaseOrder[]
+  historicalPurchaseOrders HistoricalPurchaseOrder[]
 }
 
 model Material {
@@ -558,6 +561,28 @@ model PurchaseOrder {
   invoiceLoadedBy   User?               @relation("PurchaseOrderinvoiceLoadedById", fields: [invoiceLoadedById], references: [id], onDelete: Restrict)
   invoiceInfo       OrderInvoiceInfo?
   amountPolicy      OrderAmountPolicy?
+}
+
+model HistoricalPurchaseOrder {
+  id           String   @id @default(cuid())
+  sourceId     String   @unique
+  number       Int      @unique
+  supplierName String
+  workName     String
+  supplierId   String?
+  workId       String?
+  recordedAt   DateTime
+  sourceData   Json
+  importedAt   DateTime @default(now())
+  importedById String
+
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  work       Work?     @relation(fields: [workId], references: [id], onDelete: Restrict)
+  importedBy User      @relation(fields: [importedById], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@index([workId])
+  @@index([recordedAt])
 }
 
 model OrderAmountPolicy {

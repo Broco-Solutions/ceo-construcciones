@@ -7,6 +7,7 @@ import { handlerCatalog } from "./modules/catalog";
 import { handlerBudgets } from "./modules/budgets";
 import { handlerInventory } from "./modules/inventory";
 import { handlerToolAssets } from "./modules/tool-assets";
+import { handlerHistoricalPurchaseOrders } from "./modules/historical-purchase-orders";
 import { handlerProcurement } from "./modules/procurement";
 import { handlerExports } from "./modules/exports";
 import { handlerImports } from "./modules/imports";
@@ -38,6 +39,7 @@ export async function dispatch(
       const actor = await authenticate(request);
       const feature = segments[0];
       const unavailable =
+        (feature === "historical-purchase-orders" && !capabilities.historicalOrders) ||
         (feature === "clients" && !capabilities.clients) ||
         (["budget-editor", "budget-templates", "budget-issues"].includes(
           feature,
@@ -90,6 +92,7 @@ export async function dispatch(
         handlerInventoryBatches,
         handlerInventory,
         handlerProcurement,
+        handlerHistoricalPurchaseOrders,
         handlerImports,
         handlerReports,
         handlerExports,

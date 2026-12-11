@@ -59,6 +59,24 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       SwaggerParser.validate(structuredClone(disk)),
     ).resolves.toHaveProperty("openapi", "3.1.0");
   });
+  it("limita el histórico a consultas económicas y publica sólo sus DTO", () => {
+    const routes = ["/historical-purchase-orders", "/historical-purchase-orders/{id}"];
+    for (const route of routes) {
+      expect(Object.keys(disk.paths[route])).toEqual(["get"]);
+      const operation = disk.paths[route].get;
+      expect(operation["x-roles"]).toEqual(["GERENCIA", "COMPRAS", "COMPUTO"]);
+      expect(operation.responses[503].description).toContain("FEATURE_NOT_ENABLED");
+      expect(fieldNames(operation.responses[200].content["application/json"].schema))
+        .not.toEqual(expect.arrayContaining(["sourceData"]));
+    }
+    expect(disk.components.schemas).not.toHaveProperty("HistoricalPurchaseOrder");
+    expect(disk.paths[routes[0]].get.parameters.map((p: S) => p.name))
+      .toEqual(["page", "pageSize", "number", "supplierName", "workName"]);
+    for (const route of [routes[0], "/purchase-orders"]) {
+      expect(disk.paths[route].get.parameters.find((p: S) => p.name === "number")?.schema)
+        .toMatchObject({ type: "integer", minimum: 1 });
+    }
+  });
   it("documenta todos los recursos y acciones V1 con schemas de éxito y permisos", () => {
     const expected: Record<string, string[]> = {
       "/auth/login": ["post"],
@@ -66,6 +84,8 @@ describe("contrato OpenAPI completo y sincronizado", () => {
       "/auth/me": ["get"],
       "/exchange-rates/bna": ["get"],
       "/purchase-orders/quantity-check": ["post"],
+      "/historical-purchase-orders": ["get"],
+      "/historical-purchase-orders/{id}": ["get"],
       "/users": ["get", "post"],
       "/users/{id}": ["patch"],
       "/users/{id}/assignments": ["get", "put"],
