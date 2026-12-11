@@ -8540,6 +8540,7 @@ export interface operations {
                 number?: string;
                 supplierId?: string;
                 supplierName?: string;
+                issuerTaxId?: string;
                 workId?: string;
                 workName?: string;
                 orderNumber?: number;

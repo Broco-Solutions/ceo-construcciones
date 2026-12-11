@@ -45,8 +45,11 @@ export async function entitySearchWhere(
   const clauses = search
     .split(" ")
     .map((term) => Prisma.sql`position(${term} in ${expression}) > 0`);
+  const exactTaxId = resource === "suppliers" && /^\d{11}$/.test(search)
+    ? Prisma.sql`OR regexp_replace("taxId", '[ .-]', '', 'g') = ${search}`
+    : Prisma.empty;
   const rows = await db.$queryRaw<{ id: string }[]>(
-    Prisma.sql`SELECT "id" FROM ${Prisma.raw('"' + table + '"')} WHERE ${Prisma.join(clauses, " AND ")}`,
+    Prisma.sql`SELECT "id" FROM ${Prisma.raw('"' + table + '"')} WHERE (${Prisma.join(clauses, " AND ")}) ${exactTaxId}`,
   );
   return { id: { in: rows.map((row) => row.id) },...listSelection(query) };
 }

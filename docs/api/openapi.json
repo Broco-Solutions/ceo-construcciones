@@ -2980,6 +2980,16 @@
             }
           },
           {
+            "name": "issuerTaxId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "CUIT exacto del emisor. Admite separadores de presentación."
+            }
+          },
+          {
             "name": "workId",
             "in": "query",
             "required": false,

@@ -1423,7 +1423,7 @@ const invoiceReaders = [...buyers, "ADMINISTRACION"];
 operation("/purchase-invoices", "get", "Listar y buscar facturas", ref("PurchaseInvoiceListItem"), {
   roles: invoiceReaders, list: true,
   queries: [q("number", { ...str, description: "Número exacto normalizado." }), q("supplierId", id), q("supplierName"),
-    q("workId", id), q("workName"), q("orderNumber", purchaseOrderNumber), q("orderType", invoiceOrderType),
+    q("issuerTaxId", { ...str, maxLength: 32, description: "CUIT exacto del emisor. Admite separadores de presentación." }), q("workId", id), q("workName"), q("orderNumber", purchaseOrderNumber), q("orderType", invoiceOrderType),
     q("orderId", id), q("paymentStatus", { ...invoicePayment, enum: [...invoicePayment.enum, "UNKNOWN"] })],
   description: "Una fila por comprobante, con su importe total y las OC asociadas. Los filtros se aplican antes de paginar.",
 });

@@ -5,6 +5,8 @@ import { Button, Card, Confirm, DataTable, DefList, Empty, ErrorBox, Loading, Pa
 import { api, type Schemas } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useApi, useMutation, usePaged } from '@/lib/hooks';
+import { useSession } from '@/lib/session';
+import { InvoicePdfImport } from './InvoicePdfImport';
 import { InvoiceForm, invoiceMoney, orderLabel, type InvoiceOrder } from './InvoiceForm';
 
 type Invoice = Schemas['PurchaseInvoiceListItem'];
@@ -24,7 +26,9 @@ export function OrderInvoices({ order, fallback, onSaved }: {
   onSaved?: () => void;
 }) {
   const list = usePaged<Invoice>('/purchase-invoices', { orderType: order.orderType, orderId: order.orderId });
+  const { can } = useSession();
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [selected, setSelected] = useState('');
   const refresh = () => { list.reload(); onSaved?.(); };
   if (list.error?.code === 'FEATURE_NOT_ENABLED') return fallback ?? null;
@@ -32,7 +36,10 @@ export function OrderInvoices({ order, fallback, onSaved }: {
 
   return (
     <>
-      <Card title="Facturas" bodyClass="" actions={!adding && <Button size="sm" onClick={() => { setSelected(''); setAdding(true); }}>Agregar factura</Button>}>
+      <Card title="Facturas" bodyClass="" actions={!adding && !importing && <>
+        <Button size="sm" onClick={() => { setSelected(''); setAdding(true); }}>Agregar factura</Button>
+        {can('processPurchases') && <Button variant="sec" size="sm" onClick={() => { setSelected(''); setImporting(true); }}>Cargar PDF</Button>}
+      </>}>
         {list.loading || (!list.data && !list.error) ? <Loading /> : list.error ? <ErrorBox error={list.error} onRetry={list.reload} /> : (
           <>
             <DataTable rows={list.rows} rowKey={(row) => row.id} onRowClick={(row) => { setAdding(false); setSelected(row.id); }}
@@ -53,6 +60,7 @@ export function OrderInvoices({ order, fallback, onSaved }: {
           </>
         )}
       </Card>
+      {can('processPurchases') && importing && <InvoicePdfImport order={order} onClose={() => setImporting(false)} onSaved={refresh} />}
       {adding && <InvoiceForm order={order} onCancel={() => setAdding(false)}
         onSaved={(invoice) => { setAdding(false); setSelected(invoice.id); refresh(); }} />}
       {selected && <InvoiceDetail key={selected} id={selected} edit onClose={() => setSelected('')} onSaved={refresh} />}

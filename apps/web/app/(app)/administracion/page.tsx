@@ -21,6 +21,7 @@ import { useSession } from '@/lib/session';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
 import { ORDER_STATUS } from '@/components/compras/common';
 import { InvoiceForm, invoiceMoney, orderLabel } from '@/components/compras/InvoiceForm';
+import { InvoicePdfImport } from '@/components/compras/InvoicePdfImport';
 import { InvoiceDetail, InvoicePayment } from '@/components/compras/OrderInvoices';
 export default function Administration() {
   const { can } = useSession();
@@ -36,6 +37,7 @@ type InvoiceLink = Schemas['PurchaseInvoiceOrderLink'];
 function Invoices() {
   const { can } = useSession();
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [selected, setSelected] = useState('');
   const [purchase, setPurchase] = useState<InvoiceLink>();
   const [number, setNumber] = useState('');
@@ -58,8 +60,10 @@ function Invoices() {
     setPurchase(undefined);
   }
   return (
-    <Page title="Factura y pago informativo" crumb="Compras" actions={edit && !adding &&
-      <Button onClick={() => { select(''); setAdding(true); }}>Agregar factura</Button>}>
+    <Page title="Factura y pago informativo" crumb="Compras" actions={edit && !adding && !importing && <>
+      <Button onClick={() => { select(''); setAdding(true); }}>Agregar factura</Button>
+      <Button variant="sec" onClick={() => { select(''); setImporting(true); }}>Cargar PDF</Button>
+    </>}>
       <Card bodyClass="">
         <div className="filters">
           <TextField label="Buscar número de factura" type="search" maxLength={500} value={number} onChange={(event) => setNumber(event.target.value)} />
@@ -90,6 +94,7 @@ function Invoices() {
             <PagerBar pagination={list.pagination} page={list.page} setPage={list.setPage} />
           </>)}
       </Card>
+      {edit && importing && <InvoicePdfImport onClose={() => setImporting(false)} onSaved={list.reload} />}
       {adding && <InvoiceForm onCancel={() => setAdding(false)} onSaved={(invoice) => { select(invoice.id); list.reload(); }} />}
       {selected && <InvoiceDetail key={selected} id={selected} edit={edit} onSaved={list.reload} onClose={() => select('')} onOrder={setPurchase} />}
       {purchase && <InvoicePurchase key={purchase.orderId} link={purchase} onClose={() => setPurchase(undefined)} />}

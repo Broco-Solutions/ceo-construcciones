@@ -105,6 +105,8 @@ Los gastos históricos del Excel quedan excluidos de la importación de OC. El J
 
 El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las siete consolidaciones. 12B conserva pendiente la revisión de las referencias ambiguas y su aceptación operativa. [Evidencia del ensayo](ANALISIS-MIGRACION-FIREBASE-CEO.md).
 
+**Avance de 12C al 11/12/2026 · Codex.** Carga múltiple y lectura local del QR implementadas en `main`. Los PDF sintéticos cubren lectura en distintas páginas, copias y revisión manual. La API busca coincidencias por CUIT y número, incluidas referencias históricas sin proveedor. La casilla queda abierta hasta validar con Alejo facturas reales autorizadas, incluidas consolidadas. [Evidencia técnica y límites](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr).
+
 **Cierre:** Alejo puede hacer su tarea semanal de facturas desde la plataforma, consultar el histórico y evitar duplicaciones. La lectura QR es prioridad alta antes del corte; cualquier diferimiento requiere acuerdo operativo. No automatizar reparto de importes consolidados sin ejemplos y criterio validado.
 
 ### Fase 3 — Usabilidad móvil y seguridad
@@ -199,5 +201,6 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 | 11/12/2026 | 11A | Análisis funcional y técnico realizado. Solución aprobada. | Analista senior de Broco y Ramiro. | Conciliar los registros reales al preparar el corte. |
 | 11/12/2026 | 11B | Consulta histórica y aislamiento de stock validados técnicamente con datos sintéticos. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-11b--histórico-de-órdenes-de-compra). | ID 12 para facturas. Conciliación y numeración definitiva al corte. |
 | 11/12/2026 | 11C.2 | Importador y ensayo local con la fuente original verificados. | Codex y [evidencia agregada](ANALISIS-MIGRACION-FIREBASE-CEO.md). | Revisar el ensayo y excepciones antes de iniciar 12C. |
+| 11/12/2026 | 12C | Implementación local de carga PDF y lectura QR con muestras sintéticas. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr). | Validación con facturas reales autorizadas de CEO. |
 
-**Siguiente misión después de revisar el ensayo:** 12C, carga de PDF y lectura QR. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.
+**Próxima misión:** ID 13, compartir el PDF real de la OC mediante WhatsApp desde el celular. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.

@@ -15,11 +15,12 @@ const linkInput = z.object({
   allocatedAmount: money.nullable(),
 }).strict();
 const linksInput = z.array(linkInput).max(1000);
+const issuerTaxIdInput = z.string().max(32).transform(canonicalTaxId).pipe(z.string().regex(/^\d{11}$/));
 const invoiceFields = z.object({
   number: text,
   supplierId: id,
   documentType: z.number().int().min(1).max(2147483647).nullable().optional(),
-  issuerTaxId: z.string().max(32).transform(canonicalTaxId).pipe(z.string().regex(/^\d{11}$/)).nullable().optional(),
+  issuerTaxId: issuerTaxIdInput.nullable().optional(),
   issuedAt: z.string().date().nullable().optional(),
   amount: money.nullable(),
   currency: currency.nullable(),
@@ -103,20 +104,31 @@ function duplicateInvoice(candidates?: { id: string }[]): never {
   throw new ApiError(409, "INVOICE_MATCH", "Hay comprobantes con una referencia compatible. Revisá las coincidencias y elegí la factura existente.", candidates);
 }
 
-async function identityFields(tx: Tx, supplierId: string, number: string, documentType: number | null, exceptId?: string) {
+async function identityFields(tx: Tx, supplierId: string | null, number: string, documentType: number | null, issuerTaxId: string | null, exceptId?: string) {
   const numberKey = await normalizeInvoiceNumber(tx, number);
   const candidates = await tx.purchaseInvoice.findMany({
     where: {
-      supplierId,
       numberKey,
       ...(exceptId ? { id: { not: exceptId } } : {}),
-      ...(documentType === null ? {} : { OR: [{ documentType }, { documentType: null }] }),
+      AND: [
+        { OR: [...(supplierId ? [{ supplierId }] : []), ...(issuerTaxId ? [{ issuerTaxId }] : [])] },
+        ...(documentType === null ? [] : [{ OR: [{ documentType }, { documentType: null }] }]),
+      ],
     },
     select: { id: true },
     take: 100,
   });
   if (candidates.length) duplicateInvoice(candidates);
-  return { numberKey, identityKey: JSON.stringify([supplierId, numberKey, documentType]) };
+  return { numberKey, identityKey: supplierId ? JSON.stringify([supplierId, numberKey, documentType]) : null };
+}
+
+function validateIssuer(supplierTaxId: string | null, issuerTaxId: string | null | undefined) {
+  if (!supplierTaxId || !issuerTaxId) return;
+  const taxId = canonicalTaxId(supplierTaxId);
+  if (taxId === issuerTaxId || !/^\d{11}$/.test(taxId)) return;
+  const sum = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((total, weight, index) => total + weight * Number(taxId[index]), 0);
+  if ((11 - sum % 11) % 11 === Number(taxId[10]))
+    throw new ApiError(422, "INVOICE_SUPPLIER_MISMATCH", "El CUIT del emisor no corresponde al proveedor seleccionado.");
 }
 
 function linkKey(link: Pick<LinkInput, "orderType" | "orderId">) {
@@ -181,8 +193,9 @@ async function readInvoice(tx: Tx, key: string) {
 
 async function createInvoice(tx: Tx, actor: Actor, input: z.infer<typeof purchaseInvoiceInput>) {
   const { links, issuedAt, ...fields } = input;
-  const supplier = found(await tx.supplier.findUnique({ where: { id: fields.supplierId }, select: { name: true } }), "Proveedor");
-  const identity = await identityFields(tx, fields.supplierId, fields.number, fields.documentType ?? null);
+  const supplier = found(await tx.supplier.findUnique({ where: { id: fields.supplierId }, select: { name: true, taxId: true } }), "Proveedor");
+  validateIssuer(supplier.taxId, fields.issuerTaxId);
+  const identity = await identityFields(tx, fields.supplierId, fields.number, fields.documentType ?? null, fields.issuerTaxId ?? null);
   await validateLinks(tx, fields.supplierId, fields.amount === null ? null : new Prisma.Decimal(fields.amount), links);
   const invoice = await tx.purchaseInvoice.create({
     data: {
@@ -204,12 +217,17 @@ async function updateInvoice(tx: Tx, actor: Actor, before: InvoiceRow, changes: 
   const { links, issuedAt, supplierId = before.supplierId, number = before.number, documentType = before.documentType, ...fields } = changes;
   const prior = detail(before);
   const numberKey = changes.number === undefined ? before.numberKey : await normalizeInvoiceNumber(tx, number);
-  const identity = supplierId && (supplierId !== before.supplierId || numberKey !== before.numberKey || documentType !== before.documentType)
-    ? await identityFields(tx, supplierId, number, documentType, before.id)
+  const issuerTaxId = fields.issuerTaxId === undefined ? before.issuerTaxId : fields.issuerTaxId;
+  const supplierChanged = supplierId !== before.supplierId;
+  const issuerChanged = issuerTaxId !== before.issuerTaxId;
+  const supplier = supplierId && (supplierChanged || issuerChanged)
+    ? found(await tx.supplier.findUnique({ where: { id: supplierId }, select: { name: true, taxId: true } }), "Proveedor")
+    : null;
+  if (supplier) validateIssuer(supplier.taxId, issuerTaxId);
+  const identity = supplierChanged || numberKey !== before.numberKey || documentType !== before.documentType || issuerChanged
+    ? await identityFields(tx, supplierId, number, documentType, issuerTaxId, before.id)
     : {};
-  const supplierName = supplierId && supplierId !== before.supplierId
-    ? found(await tx.supplier.findUnique({ where: { id: supplierId }, select: { name: true } }), "Proveedor").name
-    : before.supplierName;
+  const supplierName = supplierChanged && supplier ? supplier.name : before.supplierName;
   const amount = fields.amount === undefined ? before.amount : fields.amount === null ? null : new Prisma.Decimal(fields.amount);
   const selectedCurrency = fields.currency === undefined ? before.currency : fields.currency;
   const prevAllocations = new Map(prior.links.map((link) => [linkKey(link), link.allocatedAmount]));
@@ -258,6 +276,7 @@ const listFilters = z.object({
   number: text.optional(),
   supplierId: id.optional(),
   supplierName: text.optional(),
+  issuerTaxId: issuerTaxIdInput.optional(),
   workId: id.optional(),
   workName: text.optional(),
   orderNumber: orderNumber.optional(),
@@ -279,6 +298,7 @@ async function listInvoices(request: Request) {
   const where: Prisma.PurchaseInvoiceWhereInput = {
     numberKey: query.number ? await normalizeInvoiceNumber(db, query.number) : undefined,
     supplierId: query.supplierId,
+    issuerTaxId: query.issuerTaxId,
     supplierName: query.supplierName ? substring(query.supplierName) : undefined,
     paymentStatus: query.paymentStatus === "UNKNOWN" ? null : query.paymentStatus,
     ...(query.orderType || query.orderId || query.orderNumber || query.workId || query.workName ? { links: { some: { OR: linkFilter } } } : {}),

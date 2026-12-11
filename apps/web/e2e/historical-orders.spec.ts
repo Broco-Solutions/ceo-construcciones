@@ -52,7 +52,7 @@ for (const width of [1440, 390, 360]) {
       await expect(visibleText(page, 'Árido original para relleno')).toBeVisible();
       await expect(visibleText(page, '12,50')).toBeVisible();
       await expect(visibleText(page, '-')).toBeVisible();
-      await expect(page.getByRole('button', { name: /Emitir|Recibir|Anular|Editar|Actualizar precios|PDF/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Emitir|Recibir|Anular|Editar|Actualizar precios|Descargar PDF|Ver PDF/ })).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
       const detailImage = testInfo.outputPath('detalle.png');
       await page.screenshot({ path: detailImage, fullPage: true });

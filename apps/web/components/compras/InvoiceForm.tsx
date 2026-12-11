@@ -5,12 +5,23 @@ import { Button, Card, DefList, Empty, ErrorBox, Loading, PagerBar, SelectField,
 import { api, type Schemas } from '@/lib/api';
 import { compareDecimal, decimalToInput, formatDateTime, formatMoney, parseDecimalInput } from '@/lib/format';
 import { useApi, useMutation, usePaged } from '@/lib/hooks';
+import { normalizeInvoiceTaxId, validInvoiceTaxId } from '@/lib/invoice-qr';
 
 type Invoice = Schemas['PurchaseInvoiceDetail'];
 type InvoiceInput = Schemas['PurchaseInvoiceInput'];
 type InvoiceUpdate = Schemas['PurchaseInvoiceUpdateInput'];
 type OrderLink = Schemas['PurchaseInvoiceOrderLink'];
 export type InvoiceOrder = Omit<OrderLink, 'allocatedAmount'> & { supplierId: string | null; supplierName: string };
+export type InvoicePrefill = {
+  supplierId?: string;
+  number?: string;
+  amount?: string;
+  currency?: string;
+  documentType?: number;
+  issuerTaxId?: string;
+  issuedAt?: string;
+};
+
 type DraftLink = Omit<OrderLink, 'allocatedAmount'> & { allocation: string };
 const origin = { OPERATIONAL: 'Operativa', HISTORICAL: 'Histórica' } as const;
 const orderKey = (order: Pick<OrderLink, 'orderType' | 'orderId'>) => `${order.orderType}:${order.orderId}`;
@@ -19,49 +30,78 @@ export const orderLabel = (order: Pick<OrderLink, 'orderType' | 'orderNumber'>) 
 export const invoiceMoney = (amount: string | null, currency: string | null) =>
   amount === null ? 'No informado' : currency ? formatMoney(amount, currency) : `${formatMoney(amount)} · Moneda no informada`;
 
-export function InvoiceForm({ order, invoice, onCancel, onSaved }: {
+export function InvoiceForm({ order, invoice, prefill, candidates, onCancel, onSaved }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
+  prefill?: InvoicePrefill;
+  candidates?: Schemas['PurchaseInvoiceListItem'][];
   onCancel: () => void;
   onSaved: (invoice: Invoice) => void;
 }) {
-  const [mode, setMode] = useState<'NEW' | 'EXISTING'>('NEW');
+  const [mode, setMode] = useState<'NEW' | 'EXISTING'>(candidates?.length ? 'EXISTING' : 'NEW');
   const [selected, setSelected] = useState('');
-  const [number, setNumber] = useState('');
+  const [number, setNumber] = useState(prefill?.number ?? '');
   const [search, setSearch] = useState('');
-  const matches = usePaged<Schemas['PurchaseInvoiceListItem']>(mode === 'EXISTING' && !selected ? '/purchase-invoices' : null, {
-    supplierId: order?.supplierId,
+  const [review, setReview] = useState<{ issuerTaxId?: string; candidates?: Invoice[] }>();
+  const [lookingForMatches, setLookingForMatches] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const suggested = review?.candidates ?? (!search && !review ? candidates : undefined);
+  const matches = usePaged<Schemas['PurchaseInvoiceListItem']>(mode === 'EXISTING' && !selected && !suggested?.length && !lookingForMatches ? '/purchase-invoices' : null, {
+    supplierId: review?.issuerTaxId ? undefined : order?.supplierId,
     number: search || undefined,
+    issuerTaxId: review?.issuerTaxId,
   }, 10);
   const existing = useApi<{ data: Invoice }>(selected ? `/purchase-invoices/${encodeURIComponent(selected)}` : null);
 
+  async function showMatches({ number, issuerTaxId, ids }: { number: string; issuerTaxId?: string; ids?: string[] }) {
+    setNumber(number);
+    setSearch(number);
+    setMode('EXISTING');
+    setReview({ issuerTaxId });
+    if (!ids?.length) return;
+    setLookingForMatches(true);
+    try {
+      const records = await Promise.allSettled(ids.map((id) =>
+        api.get<{ data: Invoice }>(`/purchase-invoices/${encodeURIComponent(id)}`)));
+      const confirmed = records.flatMap((record) => record.status === 'fulfilled' ? [record.value.data] : []);
+      if (confirmed.length) setReview({ issuerTaxId, candidates: confirmed });
+    } finally {
+      setLookingForMatches(false);
+    }
+  }
+
   return (
-    <Card title={invoice ? 'Corregir factura' : 'Agregar factura'}>
+    <Card title={invoice ? 'Corregir factura' : prefill ? 'Revisar factura PDF' : 'Agregar factura'}>
       {!invoice && (
-        <SelectField label="Acción" value={mode} onChange={(event) => {
+        <SelectField label="Acción" value={mode} disabled={lookingForMatches} onChange={(event) => {
           setMode(event.target.value === 'EXISTING' ? 'EXISTING' : 'NEW');
           setSelected('');
+          setCorrecting(false);
         }} options={[{ value: 'NEW', label: 'Registrar una factura nueva' }, { value: 'EXISTING', label: 'Vincular una factura existente' }]} />
       )}
       {mode === 'NEW' || invoice ? (
-        <InvoiceEditor key={invoice?.id} order={order} invoice={invoice} numberPreset={number} onCancel={onCancel} onSaved={onSaved}
-          onReview={(value) => { setNumber(value); setSearch(value); setMode('EXISTING'); }} />
+        <InvoiceEditor key={invoice?.id} order={order} invoice={invoice} prefill={prefill} numberPreset={number} onCancel={onCancel} onSaved={onSaved}
+          onReview={(value) => { void showMatches(value); }} />
       ) : selected ? (
         existing.error ? <ErrorBox error={existing.error} onRetry={existing.reload} /> :
           existing.loading || existing.data?.data.id !== selected ? <Loading /> :
-            <InvoiceEditor key={selected} order={order} invoice={existing.data.data} linkOnly
-              onCancel={() => setSelected('')} onSaved={onSaved} />
+            <>
+              <InvoiceEditor key={`${selected}:${correcting}`} order={order} invoice={existing.data.data}
+                prefill={prefill} linkOnly={!correcting}
+                onCancel={() => { setSelected(''); setCorrecting(false); }} onSaved={onSaved} />
+              {prefill && !correcting && <Button variant="sec" onClick={() => setCorrecting(true)}>Corregir datos de la factura existente</Button>}
+            </>
       ) : (
         <div className="stack">
-          <form className="filters" onSubmit={(event) => { event.preventDefault(); setSearch(number.trim()); }}>
-            <TextField label="Número de factura existente" value={number} maxLength={500} onChange={(event) => setNumber(event.target.value)} />
-            <Button type="submit" variant="sec">Buscar factura</Button>
+          <form className="filters" onSubmit={(event) => { event.preventDefault(); setReview(undefined); setSearch(number.trim()); }}>
+            <TextField label="Número de factura existente" disabled={lookingForMatches} value={number} maxLength={500} onChange={(event) => setNumber(event.target.value)} />
+            <Button type="submit" variant="sec" disabled={lookingForMatches}>Buscar factura</Button>
           </form>
-          {matches.loading || (!matches.data && !matches.error) ? <Loading /> : matches.error ?
+          {lookingForMatches || (!suggested && (matches.loading || (!matches.data && !matches.error))) ? <Loading /> : !suggested && matches.error ?
             <ErrorBox error={matches.error} onRetry={matches.reload} /> : (
               <>
-                {!matches.rows.length && <Empty title="Sin facturas que coincidan" />}
-                {matches.rows.map((match) => (
+                {!(suggested ?? matches.rows).length && <Empty title="Sin facturas que coincidan" />}
+                {(suggested ?? matches.rows).map((match) => (
                   <div key={match.id} className="row" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
                     <div>
                       <strong>{match.number} · {match.supplierName}</strong>
@@ -70,7 +110,7 @@ export function InvoiceForm({ order, invoice, onCancel, onSaved }: {
                     <Button variant="sec" onClick={() => setSelected(match.id)}>Elegir factura {match.number}</Button>
                   </div>
                 ))}
-                <PagerBar pagination={matches.pagination} page={matches.page} setPage={matches.setPage} />
+                {!suggested && <PagerBar pagination={matches.pagination} page={matches.page} setPage={matches.setPage} />}
               </>
             )}
           <Button variant="ghost" onClick={onCancel}>Cancelar</Button>
@@ -80,23 +120,24 @@ export function InvoiceForm({ order, invoice, onCancel, onSaved }: {
   );
 }
 
-function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
+function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
+  prefill?: InvoicePrefill;
   numberPreset?: string;
   linkOnly?: boolean;
   onCancel: () => void;
   onSaved: (invoice: Invoice) => void;
-  onReview?: (number: string) => void;
+  onReview?: (match: { number: string; issuerTaxId?: string; ids?: string[] }) => void;
 }) {
-  const lockedSupplier = order?.supplierId ?? (linkOnly ? invoice?.supplierId : null);
-  const [supplierId, setSupplierId] = useState(invoice?.supplierId ?? order?.supplierId ?? '');
-  const [number, setNumber] = useState(invoice?.number ?? numberPreset);
-  const [amount, setAmount] = useState(decimalToInput(invoice?.amount));
-  const [currency, setCurrency] = useState(invoice?.currency ?? '');
-  const [documentType, setDocumentType] = useState(invoice?.documentType?.toString() ?? '');
-  const [issuerTaxId, setIssuerTaxId] = useState(invoice?.issuerTaxId ?? '');
-  const [issuedAt, setIssuedAt] = useState(invoice?.issuedAt ?? '');
+  const lockedSupplier = (prefill ? undefined : order?.supplierId) ?? (linkOnly ? invoice?.supplierId : null);
+  const [supplierId, setSupplierId] = useState(invoice?.supplierId ?? (!invoice || linkOnly ? prefill?.supplierId : undefined) ?? (prefill ? undefined : order?.supplierId) ?? '');
+  const [number, setNumber] = useState(invoice?.number ?? (numberPreset || prefill?.number || ''));
+  const [amount, setAmount] = useState(decimalToInput(invoice ? invoice.amount : prefill?.amount));
+  const [currency, setCurrency] = useState((invoice ? invoice.currency : prefill?.currency) ?? '');
+  const [documentType, setDocumentType] = useState((invoice ? invoice.documentType : prefill?.documentType)?.toString() ?? '');
+  const [issuerTaxId, setIssuerTaxId] = useState((invoice ? invoice.issuerTaxId : prefill?.issuerTaxId) ?? '');
+  const [issuedAt, setIssuedAt] = useState((invoice ? invoice.issuedAt : prefill?.issuedAt) ?? '');
   const [links, setLinks] = useState<DraftLink[]>(() => {
     const current = (invoice?.links ?? []).map(({ allocatedAmount, ...link }) => ({ ...link, allocation: decimalToInput(allocatedAmount) }));
     if (order && !current.some((link) => orderKey(order) === orderKey(link))) current.push({ ...order, allocation: '' });
@@ -104,12 +145,13 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
   });
   const [formError, setFormError] = useState('');
   const mutation = useMutation((key, body: InvoiceInput | InvoiceUpdate) => invoice
-    ? api.put<{ data: Invoice }>(`/purchase-invoices/${encodeURIComponent(invoice.id)}`, body)
+    ? api.put<{ data: Invoice }>(`/purchase-invoices/${encodeURIComponent(invoice.id)}`, body, { idempotencyKey: key })
     : api.post<{ data: Invoice }>('/purchase-invoices', body, { idempotencyKey: key }));
   const parsedAmount = parseDecimalInput(amount);
   const canReuseUnknownCurrency = !!(invoice?.amount && invoice.currency === null && parsedAmount !== null && compareDecimal(parsedAmount, invoice.amount) === 0);
   const proposedAllocation = !invoice && links.length === 1 && parsedAmount !== null && !links[0].allocation;
-  const mismatched = !!(order?.supplierId && invoice?.supplierId && order.supplierId !== invoice.supplierId);
+  const mismatched = !!(order?.supplierId && supplierId && order.supplierId !== supplierId &&
+    links.some((link) => orderKey(link) === orderKey(order)));
   function setAllocation(key: string, allocation: string) {
     setLinks((current) => current.map((link) => orderKey(link) === key ? { ...link, allocation } : link));
   }
@@ -117,6 +159,10 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError('');
+    if (!invoice && prefill && (prefill.issuerTaxId || issuerTaxId.trim()) && !validInvoiceTaxId(normalizeInvoiceTaxId(issuerTaxId))) {
+      setFormError('Confirmá un CUIT de emisor válido.');
+      return;
+    }
     const total = parsedAmount;
     const associations = links.map(({ orderId, orderType, allocation }) => ({ orderId, orderType, allocatedAmount: parseDecimalInput(allocation) }));
     if (!supplierId || mismatched) {
@@ -160,6 +206,8 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
         ['Factura', invoice.number],
         ['Importe total', invoiceMoney(invoice.amount, invoice.currency)],
         ['Carga', formatDateTime(invoice.createdAt)],
+        ['Pago informativo', invoice.paymentStatus === 'PAID' ? 'Pagado' : invoice.paymentStatus === 'PENDING' ? 'Pendiente' : 'No informado'],
+        ['CUIT del emisor', invoice.issuerTaxId ?? 'No informado'],
         ['Tipo de comprobante', invoice.documentType ?? 'No informado'],
         ['Fecha de emisión', invoice.issuedAt ?? 'No informada'],
       ]} /> : (
@@ -170,7 +218,7 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
             <TextField label="Moneda de factura" minLength={3} maxLength={3} pattern="[A-Za-z]{3}" placeholder="Ej. ARS" value={currency}
               onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
           </div>
-          <details>
+          <details open={prefill ? true : undefined}>
             <summary>Datos adicionales</summary>
             <div className="formgrid">
               <TextField label="CUIT del emisor" value={issuerTaxId} onChange={(event) => setIssuerTaxId(event.target.value)} />
@@ -186,7 +234,7 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
         <div key={orderKey(link)} className="formgrid">
           <TextField label={`Asignado a ${orderLabel(link)}`} inputMode="decimal" placeholder="No informado" value={link.allocation}
             hint={link.workName || undefined} onChange={(event) => setAllocation(orderKey(link), event.target.value)} />
-          {(!order || orderKey(order) !== orderKey(link)) && <div className="row">
+          {(prefill || !order || orderKey(order) !== orderKey(link)) && <div className="row">
             <Button variant="ghost" onClick={() => setLinks((current) => current.filter((item) => orderKey(item) !== orderKey(link)))}>
               Quitar OC-{link.orderNumber}
             </Button>
@@ -201,7 +249,11 @@ function InvoiceEditor({ order, invoice, numberPreset = '', linkOnly = false, on
       {formError && <p className="alert" role="alert">{formError}</p>}
       <ErrorBox error={mutation.error} />
       {mutation.error?.code === 'INVOICE_MATCH' && onReview &&
-        <Button variant="sec" onClick={() => onReview(number.trim())}>Revisar facturas coincidentes</Button>}
+        <Button variant="sec" onClick={() => {
+          const details = mutation.error?.details;
+          const ids = Array.isArray(details) ? details.flatMap((item) => typeof item?.id === 'string' ? [item.id] : []) : undefined;
+          onReview({ number: number.trim(), issuerTaxId: issuerTaxId.trim() || undefined, ids });
+        }}>Revisar facturas coincidentes</Button>}
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <Button type="submit" loading={mutation.pending} disabled={mismatched}>
           {invoice ? linkOnly ? 'Confirmar vinculación' : 'Guardar corrección' : 'Registrar factura'}

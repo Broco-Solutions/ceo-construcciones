@@ -176,6 +176,68 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1" || process.env.RUN_INVOICE_L
     expect(await f.data(`${resource}?supplierId=${f.supplier.id}&number=010-2`)).toHaveLength(2);
   });
 
+  it("detecta por CUIT y número normalizados referencias históricas sin proveedor, y conserva importes y pagos", async () => {
+    const issuerTaxId = "30000000007";
+    const number = "4-12001";
+    const numberKey = await normalizeInvoiceNumber(db, number);
+    const legacy = await db.purchaseInvoice.create({
+      data: { number, numberKey, issuerTaxId, supplierName: "Proveedor del histórico",
+        amount: "19.25", currency: "USD", paymentStatus: "PAID", createdById: f.actor.id, changedById: f.actor.id },
+    });
+    const distinctType = await f.data(resource, "POST", { ...make("4-12002"), issuerTaxId, documentType: 6 });
+    await expect(f.data(`${resource}?issuerTaxId=30-00000000-7&number=00004-00012001`))
+      .resolves.toMatchObject([{ id: legacy.id, supplierId: null, amount: "19.25", currency: "USD", paymentStatus: "PAID" }]);
+    expect((await f.call(`${resource}?issuerTaxId=inválido`)).status).toBe(422);
+    expect(await f.data(`${resource}?issuerTaxId=30000000008&number=4-12001`)).toEqual([]);
+
+    const input = { ...make("00004-00012001", [operational(one.id)], "125000.50"), issuerTaxId, documentType: 1 };
+    const duplicate = await f.call(resource, "POST", input);
+    expect(duplicate.status).toBe(409);
+    expect((await duplicate.json()).error).toMatchObject({ code: "INVOICE_MATCH", details: [{ id: legacy.id }] });
+
+    const linked = await f.data(`${resource}/${legacy.id}`, "PUT", {
+      changedAt: legacy.changedAt.toISOString(), supplierId: f.supplier.id, links: input.links,
+    });
+    expect(linked).toMatchObject({ amount: "19.25", paymentStatus: "PAID", orderCount: 1, supplierId: f.supplier.id });
+    const compatible = await db.purchaseInvoice.create({
+      data: { number, numberKey, issuerTaxId, supplierName: "Otra referencia histórica",
+        createdById: f.actor.id, changedById: f.actor.id },
+    });
+    const matches = await f.call(resource, "POST", input);
+    expect((await matches.json()).error.details).toEqual(expect.arrayContaining([{ id: legacy.id }, { id: compatible.id }]));
+    const corrected = await f.data(`${resource}/${legacy.id}`, "PUT", {
+      changedAt: linked.changedAt, number: "00004-00012001", issuedAt: "2026-12-01", issuerTaxId,
+      links: [...input.links, historical(archive.id)],
+    });
+    expect(corrected).toMatchObject({ issuedAt: "2026-12-01", orderCount: 2, amount: "19.25", paymentStatus: "PAID" });
+    expect((await db.purchaseInvoice.findUniqueOrThrow({ where: { id: compatible.id } })).identityKey).toBeNull();
+
+    const incompatible = await f.data(resource, "POST", { ...make("4-12002"), issuerTaxId, documentType: 1 });
+    expect(incompatible.id).not.toBe(distinctType.id);
+    const correctionMatch = await f.call(`${resource}/${incompatible.id}`, "PUT", {
+      changedAt: incompatible.changedAt, number, documentType: 1,
+    });
+    expect(correctionMatch.status).toBe(409);
+    expect((await correctionMatch.json()).error.code).toBe("INVOICE_MATCH");
+  });
+
+  it("rechaza el CUIT QR incompatible con un proveedor fiscal y encuentra el CUIT con guiones", async () => {
+    const supplier = await db.supplier.create({
+      data: { code: `FISCAL-${f.tag}`, name: "Emisor de prueba", taxId: "30-00000000-7" },
+    });
+    expect(await f.data("suppliers?search=30000000007")).toEqual(expect.arrayContaining([expect.objectContaining({ id: supplier.id })]));
+    const input = { ...make("00004-00012003"), supplierId: supplier.id, issuerTaxId: "20123456786" };
+    const rejected = await f.call(resource, "POST", input);
+    expect(rejected.status).toBe(422);
+    expect((await rejected.json()).error.code).toBe("INVOICE_SUPPLIER_MISMATCH");
+    const invoice = await f.data(resource, "POST", { ...input, issuerTaxId: "30-00000000-7" });
+    const update = await f.call(`${resource}/${invoice.id}`, "PUT", {
+      changedAt: invoice.changedAt, issuerTaxId: input.issuerTaxId,
+    });
+    expect(update.status).toBe(422);
+    expect((await update.json()).error.code).toBe("INVOICE_SUPPLIER_MISMATCH");
+  });
+
   it("preserva el pago único, la autorización y la seguridad de correcciones concurrentes", async () => {
     const a = await f.order(), b = await f.order();
     const invoice = await f.data(resource, "POST", make("PAGO SIMPLE", [operational(a.id, "40"), operational(b.id, "60")]));
@@ -220,7 +282,7 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1" || process.env.RUN_INVOICE_L
     await f.data("reservations", "POST", { materialId: f.material.id, sourceId: warehouse.id, workId: f.work.id, quantity: "3" });
     const snapshot = async () => ({
       order: await db.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: { lines: true } }),
-      receipts: await db.receipt.findMany({ where: { orderId: order.id } }),
+      receipts: await db.receipt.findMany({ where: { orderId: order.id }, include: { lines: true } }),
       stock: await db.stockBalance.findMany({ where: { materialId: f.material.id }, orderBy: { id: "asc" } }),
       movements: await db.stockMovement.findMany({ where: { materialId: f.material.id }, orderBy: { id: "asc" } }),
       reservations: await db.reservation.findMany({ where: { materialId: f.material.id } }),
@@ -234,7 +296,8 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1" || process.env.RUN_INVOICE_L
       return Buffer.from(await response.arrayBuffer());
     }
     const issued = await pdf();
-    await f.data(resource, "POST", make("PRIVADO COMPROBANTE", [operational(order.id)]));
+    await f.data(resource, "POST", { ...make("00004-00012004", [operational(order.id)], "125000.50"),
+      issuerTaxId: "30000000007", documentType: 1, issuedAt: "2026-12-01" });
     expect(await pdf()).toEqual(issued);
     expect(await snapshot()).toEqual(before);
   });

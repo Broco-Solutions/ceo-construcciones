@@ -83,6 +83,7 @@ describe("contrato OpenAPI completo y sincronizado", () => {
     const payment = disk.paths["/purchase-invoices/{id}/payment"].put;
     expect(get["x-roles"]).toEqual(["GERENCIA", "COMPRAS", "ADMINISTRACION"]);
     expect(payment["x-roles"]).toEqual(get["x-roles"]);
+    expect(get.parameters).toContainEqual(expect.objectContaining({ name: "issuerTaxId", in: "query", required: false }));
     expect(post["x-roles"]).toEqual(["GERENCIA", "COMPRAS"]);
     expect(put["x-roles"]).toEqual(post["x-roles"]);
     expect(post.parameters).toContainEqual(expect.objectContaining({ name: "Idempotency-Key", required: true }));
