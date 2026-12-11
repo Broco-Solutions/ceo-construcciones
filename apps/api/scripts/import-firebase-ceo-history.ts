@@ -32,7 +32,11 @@ export function assertLocalTestTarget(value = process.env.DATABASE_URL) {
   } catch {
     throw Error("Se requiere DATABASE_URL de PostgreSQL local de pruebas.");
   }
-  const allowedParameters = [...target.searchParams].every(([key, val]) => key === "schema" && val === "public");
+  const allowedParameters = [...target.searchParams].every(([key, val]) => {
+    if (key === "schema") return val === "public";
+    return (key === "connection_limit" || key === "pool_timeout") &&
+      /^[0-9]+$/.test(val) && Number.isSafeInteger(Number(val)) && Number(val) > 0;
+  });
   if (!["postgresql:", "postgres:"].includes(target.protocol) ||
       !["localhost", "127.0.0.1"].includes(target.hostname) ||
       !/^\/[a-z0-9]+(?:[_-][a-z0-9]+)*[_-]test$/i.test(target.pathname) ||

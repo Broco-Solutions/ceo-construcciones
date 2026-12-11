@@ -136,6 +136,8 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 **11C.2 validado técnicamente por Codex el 11/12/2026.** Dry-run, importación local, repetición idempotente y reversión forzada comprobados. [Reglas, conteos y pruebas](ANALISIS-MIGRACION-FIREBASE-CEO.md).
 
+**Compatibilidad con CI, 11/12/2026.** Codex verificó la URL de API V1 con `connection_limit=3&pool_timeout=2` sobre PostgreSQL aislado. [Evidencia de la corrección local](ESTADO-PROYECTO.md#11122026--id-11c--compatibilidad-con-ci).
+
 - [ ] **11D.1 — Corte coordinado.** Alejo confirma qué exportación es definitiva (actualizar desde la misma fuente si hubo cambios), detiene emisión en la aplicación anterior durante el traspaso y acuerda continuidad de numeración. Broco revisa resultados del ensayo, referencias y excepciones; obtiene autorización explícita para ejecutar en producción y define responsable/recuperación.
 - [ ] **11D.2 — Ejecución autorizada.** Sólo tras aprobación y respaldo verificado, ejecutar la migración en el destino correcto, registrar huella, fecha, lote, versión, conteos, errores y auditoría. No cambiar infraestructura ni credenciales por iniciativa propia. No iniciar cargas productivas por el solo hecho de existir este plan.
 - [ ] **11E — Verificación y habilitación.** Conciliar recuentos del corte y muestras de OC/facturas con Alejo, validar búsquedas, totales, datos existentes, próxima numeración y operación nueva sin impacto histórico en stock. Entregar reporte de excepciones y comunicar el inicio autorizado. La aplicación anterior se conserva como respaldo/consulta; evitar doble emisión.

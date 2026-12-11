@@ -134,4 +134,16 @@ describe("Transformación del histórico Firebase", () => {
       "postgresql://localhost/ceo_test?schema=another", "https://localhost/ceo_test"])
       expect(() => assertLocalTestTarget(url)).toThrow(/loopback/);
   });
+
+  it("admite la conexión PostgreSQL del workflow API V1", () => {
+    expect(assertLocalTestTarget("postgresql://ceo_test@127.0.0.1:5432/ceo_v1_test?connection_limit=3&pool_timeout=2"))
+      .toEqual({ host: "127.0.0.1", port: "5432", database: "ceo_v1_test" });
+  });
+
+  it.each(["connection_limit", "pool_timeout"])("rechaza valores que no son enteros positivos válidos para %s", (key) => {
+    for (const value of ["", "0", "-1", "1.5", "1e2", "0x10", "+1", " 1", "1\n", "NaN", "Infinity", "9007199254740992"]) {
+      const url = `postgresql://localhost/ceo_test?schema=public&${key}=${encodeURIComponent(value)}`;
+      expect(() => assertLocalTestTarget(url), url).toThrow(/loopback/);
+    }
+  });
 });

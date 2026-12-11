@@ -1,5 +1,11 @@
 # Estado del proyecto — CEO Construcciones
 
+## 11/12/2026 · ID 11C · Compatibilidad con CI
+
+Codex reprodujo el rechazo de la URL PostgreSQL de API V1 del run `48795076084` en `main` sobre `62ad5407120abcd39cc9b98d2cb98952f2997501`. La lista de parámetros admite `connection_limit` y `pool_timeout` con enteros decimales positivos y seguros. Las pruebas cubren la URL exacta del workflow y el rechazo de valores inválidos para ambos parámetros. El validador sigue exigiendo loopback, protocolo PostgreSQL, base con sufijo de pruebas y esquema `public`, y sigue rechazando los parámetros ajenos a la lista.
+
+La suite API con `RUN_INTEGRATION=1` y la URL exacta del workflow aprobó 366 pruebas y omitió siete por configuración en PostgreSQL 18.7 aislado. La ejecución específica de 11C aprobó 16 pruebas, incluida la continuidad de numeración habilitada por separado. También pasaron el typecheck, el build y las tres pruebas de runtime, incluido el healthcheck. La verificación corresponde a `main` local, sin commit, PR ni despliegue. Los registros están en `~/.local/state/ceo-construcciones-codex/mission11c-ci.SV0pgUtr/`.
+
 ## 11/12/2026 · ID 11C · Importador del histórico Firebase
 
 Codex implementó el importador administrativo y lo ensayó sobre `main` local, base `d7eb2360561a2880a54addcf3d2713a4328661b1`. La base PostgreSQL 18 aislada recibió 607 OC con 1.521 renglones, 265 comprobantes y 358 vínculos. Las siete consolidaciones reúnen 100 asociaciones, 73 recuperadas de las conciliaciones. Dos referencias quedaron como antecedente de OC y 13 referencias individuales requieren revisión. El dry-run propuso 1792 para la base local y el importador preservó la secuencia. La repetición con otro actor de Gerencia reconoció el mismo lote y produjo cero altas.
