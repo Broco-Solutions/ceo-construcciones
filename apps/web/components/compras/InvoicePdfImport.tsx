@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Card, DefList, SelectField, TextField } from '@/components/ui';
 import { api, type Page, type Schemas } from '@/lib/api';
 import { INVOICE_PDF_LIMITS, readInvoicePdf, type InvoicePdfResult } from '@/lib/invoice-pdf';
@@ -90,6 +90,7 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
   const [manualTypeConfirmed, setManualTypeConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const nextId = useRef(0);
   const operation = useRef<AbortController | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -102,10 +103,8 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
     setItems((current) => current.map((item) => item.id === id ? { ...item, ...fields } : item));
   }
 
-  async function selectFiles(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = '';
-    if (!files.length || operation.current) return;
+  async function selectFiles(files: File[]) {
+    if (!files.length || operation.current || active !== undefined) return;
     if (files.length > INVOICE_PDF_LIMITS.files) {
       setError('Seleccioná hasta 30 archivos por vez.');
       return;
@@ -145,6 +144,11 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
         }
         update(item.id, { reviews, message: result.message, processing: false });
       }
+    } catch (failure) {
+      if (!signal.aborted) {
+        setItems((rows) => rows.filter((item) => !item.processing));
+        setError('No se pudo terminar la lectura. Volvé a seleccionar los archivos pendientes.');
+      }
     } finally {
       files.length = 0;
       if (operation.current === controller) {
@@ -157,6 +161,21 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
   const current = items.find((item) => item.id === active);
   const review = choice ? current?.reviews[Number(choice)] : undefined;
   const saved = items.flatMap((item) => item.saved ? [item.saved] : []);
+  function openReview(item?: Item) {
+    setActive(item?.id);
+    setChoice(item && item.reviews.length <= 1 ? '0' : '');
+    setManualTypeConfirmed(false);
+  }
+
+  function finishReview(item: Item, invoice: Invoice) {
+    update(item.id, { saved: invoice });
+    onSaved(invoice);
+    const index = items.indexOf(item);
+    const next = [...items.slice(index + 1), ...items.slice(0, index)].find((entry) =>
+      !entry.saved && !entry.processing && entry.reviews.length === 1 && !entry.reviews[0].qr.manualType);
+    openReview(next);
+  }
+
   function candidates(value?: Review) {
     const data = value?.qr.data;
     if (!data) return [];
@@ -169,16 +188,40 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
     <Card title="Cargar PDF de facturas" actions={<Button variant="ghost" disabled={!!current}
       onClick={() => { operation.current?.abort(); onClose(); }}>Cerrar carga PDF</Button>}>
       <div className="stack">
-        <TextField label="Seleccionar facturas PDF" type="file" accept="application/pdf,.pdf" multiple disabled={busy || !!current}
-          hint="Hasta 30 archivos de 20 MB. Se revisan hasta 20 páginas por archivo en este dispositivo."
-          onChange={(event) => { void selectFiles(event).catch((failure) => {
-            if (failure?.name !== 'AbortError') setError('No se pudo terminar la lectura. Volvé a seleccionar los archivos pendientes.');
-          }); }} />
+        <div className="stack" role="group" aria-label="Zona de carga PDF"
+          style={{ border: `2px dashed ${dragging ? 'currentColor' : 'var(--line)'}`, borderRadius: 8, padding: 12 }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            const canDrop = !busy && !current && event.dataTransfer.types.includes('Files');
+            event.dataTransfer.dropEffect = canDrop ? 'copy' : 'none';
+            setDragging(canDrop);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            void selectFiles(Array.from(event.dataTransfer.files));
+          }}>
+          <p>Arrastrá tus facturas PDF aquí o seleccioná los archivos.</p>
+          <TextField label="Seleccionar facturas PDF" type="file" accept="application/pdf,.pdf" multiple disabled={busy || !!current}
+            hint="Hasta 30 archivos de 20 MB. Se revisan hasta 20 páginas por archivo en este dispositivo."
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              void selectFiles(files);
+            }} />
+        </div>
         {error && <p role="alert">{error}</p>}
         {busy && <Button variant="sec" onClick={() => {
           operation.current?.abort();
           setItems((rows) => rows.filter((item) => !item.processing));
         }}>Cancelar procesamiento</Button>}
+        {items.length > 0 && <p role="status">Facturas procesadas: {saved.length} de {items.length}</p>}
+        {saved.length > 0 && saved.length === items.length && <DefList items={[
+          ['Facturas registradas', saved.map(({ number }) => number).join(', ')],
+        ]} />}
         <div className="stack" aria-live="polite">
           {items.map((item) => {
             const value = item.reviews.length === 1 ? item.reviews[0] : undefined;
@@ -196,11 +239,8 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
               ]} />
               {item.message && <p>{item.message}</p>}
               {!item.processing && !item.saved && <div className="row" style={{ flexWrap: 'wrap' }}>
-                <Button variant="sec" aria-label={`Revisar ${item.name}`} disabled={!!current} onClick={() => {
-                  setActive(item.id);
-                  setChoice(item.reviews.length > 1 ? '' : '0');
-                  setManualTypeConfirmed(false);
-                }}>Revisar</Button>
+                <Button variant="sec" aria-label={`Revisar ${item.name}`} disabled={busy || !!current}
+                  onClick={() => openReview(item)}>Revisar</Button>
                 <Button variant="ghost" aria-label={`Quitar ${item.name}`} disabled={current?.id === item.id}
                   onClick={() => setItems((rows) => rows.filter(({ id }) => id !== item.id))}>Quitar</Button>
               </div>}
@@ -219,13 +259,9 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
             onClick={() => setManualTypeConfirmed(true)}>Revisar manualmente el tipo de comprobante</Button>}
           {choice && (!review?.qr.manualType || manualTypeConfirmed) ? (
             <InvoiceForm key={`${current.id}:${choice}`} prefill={review?.prefill ?? {}} candidates={candidates(review)}
-              order={review ? review.order : order}
-              onCancel={() => setActive(undefined)} onSaved={(invoice) => {
-                update(current.id, { saved: invoice });
-                setActive(undefined);
-                onSaved(invoice);
-              }} />
-          ) : <Button variant="ghost" onClick={() => setActive(undefined)}>Cancelar revisión</Button>}
+              order={review ? review.order : order} initialOrderType={order?.orderType}
+              onCancel={() => openReview()} onSaved={(invoice) => finishReview(current, invoice)} />
+          ) : <Button variant="ghost" onClick={() => openReview()}>Cancelar revisión</Button>}
         </div>}
       </div>
     </Card>

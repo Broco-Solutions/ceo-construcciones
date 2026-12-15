@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 15/12/2026 · ID 12C.1 · Carga PDF y vinculación de facturas
+
+Codex implementó en `main` local, sobre `85d6adf906c32d9c578ae2386446087b5f2c8243`, una zona para arrastrar PDF con el mismo procesamiento secuencial y local del selector nativo. La revisión muestra directamente las OC del proveedor, en páginas de diez por número descendente, con fecha, obra y comprobantes asociados. Las OC históricas sin proveedor vinculado se ofrecen por búsqueda exacta y requieren selección explícita. Las selecciones se conservan al cambiar de página, número u origen. Cambiar de proveedor retira las selecciones nuevas que requieren revisión y bloquea el envío de vínculos existentes incompatibles.
+
+Cada confirmación exitosa actualiza el listado, marca el PDF registrado y abre la siguiente revisión disponible. Los posibles duplicados del lote se muestran como coincidencias y requieren una nueva confirmación. Las pruebas verifican cancelación sin escrituras, permanencia en la revisión tras un rechazo de la API y ausencia de PDF en el tráfico de red.
+
+**Verificación local.** Typecheck, build de Web y 106 pruebas unitarias de Web aprobados. Playwright cubrió `invoice-pdf-import.spec.ts` y `purchase-invoices.spec.ts` contra la API y PostgreSQL de prueba local, incluido el healthcheck HTTP 200. Los recorridos a 1440, 390 y 360 px se verificaron sin desbordamiento horizontal. Logs y capturas sintéticas en `~/.local/state/ceo-construcciones-codex/mission12c1.Ix0IFtKe/`.
+
+Los cambios quedan en `main` local. La aceptación operativa sigue pendiente con facturas reales autorizadas de Alejo, incluidas consolidadas. [Seguimiento de puesta en marcha](PLAN-PUESTA-EN-MARCHA-CEO.md#id-12--registro-y-vinculación-de-facturas).
+
 ## 11/12/2026 · ID 12C · Carga de facturas PDF y lectura QR
 
 Codex implementó en `main` local sobre `da99c923174ceba154a072705c86f5eb8fcfba5c` la carga múltiple desde Facturas y desde OC operativas e históricas. Gerencia y Compras revisan los campos recuperados y confirman el registro o el vínculo en el formulario existente. La API amplía la detección de duplicados a CUIT y número para encontrar referencias históricas sin proveedor vinculado. La vinculación conserva el importe y el estado de pago existentes. Se regeneraron OpenAPI y los tipos de Web. El esquema Prisma se conserva.

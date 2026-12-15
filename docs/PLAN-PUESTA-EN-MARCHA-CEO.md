@@ -107,6 +107,8 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 **Avance de 12C al 11/12/2026 · Codex.** Carga múltiple y lectura local del QR implementadas en `main`. Los PDF sintéticos cubren lectura en distintas páginas, copias y revisión manual. La API busca coincidencias por CUIT y número, incluidas referencias históricas sin proveedor. La casilla queda abierta hasta validar con Alejo facturas reales autorizadas, incluidas consolidadas. [Evidencia técnica y límites](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr).
 
+- [x] **12C.1 — Simplificación de la carga y vinculación desde PDF.** Codex · 15/12/2026 · Validación técnica en `main` local. Carga múltiple por arrastre o selector nativo, listado directo de OC del proveedor y avance después de confirmar cada factura. La prueba operativa con facturas reales de Alejo sigue pendiente en 12C. [Pruebas y capturas](ESTADO-PROYECTO.md#15122026--id-12c1--carga-pdf-y-vinculación-de-facturas).
+
 **Cierre:** Alejo puede hacer su tarea semanal de facturas desde la plataforma, consultar el histórico y evitar duplicaciones. La lectura QR es prioridad alta antes del corte; cualquier diferimiento requiere acuerdo operativo. No automatizar reparto de importes consolidados sin ejemplos y criterio validado.
 
 ### Fase 3 — Usabilidad móvil y seguridad

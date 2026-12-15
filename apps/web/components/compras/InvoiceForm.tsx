@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { Button, Card, DefList, Empty, ErrorBox, Loading, PagerBar, SelectField, TextField } from '@/components/ui';
-import { api, type Schemas } from '@/lib/api';
-import { compareDecimal, decimalToInput, formatDateTime, formatMoney, parseDecimalInput } from '@/lib/format';
+import { api, type Page, type Schemas } from '@/lib/api';
+import { compareDecimal, decimalToInput, formatDate, formatDateTime, formatMoney, parseDecimalInput } from '@/lib/format';
 import { useApi, useMutation, usePaged } from '@/lib/hooks';
 import { normalizeInvoiceTaxId, validInvoiceTaxId } from '@/lib/invoice-qr';
 
@@ -30,11 +30,12 @@ export const orderLabel = (order: Pick<OrderLink, 'orderType' | 'orderNumber'>) 
 export const invoiceMoney = (amount: string | null, currency: string | null) =>
   amount === null ? 'No informado' : currency ? formatMoney(amount, currency) : `${formatMoney(amount)} · Moneda no informada`;
 
-export function InvoiceForm({ order, invoice, prefill, candidates, onCancel, onSaved }: {
+export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderType, onCancel, onSaved }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
   prefill?: InvoicePrefill;
   candidates?: Schemas['PurchaseInvoiceListItem'][];
+  initialOrderType?: OrderLink['orderType'];
   onCancel: () => void;
   onSaved: (invoice: Invoice) => void;
 }) {
@@ -80,14 +81,15 @@ export function InvoiceForm({ order, invoice, prefill, candidates, onCancel, onS
         }} options={[{ value: 'NEW', label: 'Registrar una factura nueva' }, { value: 'EXISTING', label: 'Vincular una factura existente' }]} />
       )}
       {mode === 'NEW' || invoice ? (
-        <InvoiceEditor key={invoice?.id} order={order} invoice={invoice} prefill={prefill} numberPreset={number} onCancel={onCancel} onSaved={onSaved}
+        <InvoiceEditor key={invoice?.id} order={order} invoice={invoice} prefill={prefill} initialOrderType={initialOrderType}
+          numberPreset={number} onCancel={onCancel} onSaved={onSaved}
           onReview={(value) => { void showMatches(value); }} />
       ) : selected ? (
         existing.error ? <ErrorBox error={existing.error} onRetry={existing.reload} /> :
           existing.loading || existing.data?.data.id !== selected ? <Loading /> :
             <>
               <InvoiceEditor key={`${selected}:${correcting}`} order={order} invoice={existing.data.data}
-                prefill={prefill} linkOnly={!correcting}
+                prefill={prefill} initialOrderType={initialOrderType} linkOnly={!correcting}
                 onCancel={() => { setSelected(''); setCorrecting(false); }} onSaved={onSaved} />
               {prefill && !correcting && <Button variant="sec" onClick={() => setCorrecting(true)}>Corregir datos de la factura existente</Button>}
             </>
@@ -120,10 +122,11 @@ export function InvoiceForm({ order, invoice, prefill, candidates, onCancel, onS
   );
 }
 
-function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
+function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
   prefill?: InvoicePrefill;
+  initialOrderType?: OrderLink['orderType'];
   numberPreset?: string;
   linkOnly?: boolean;
   onCancel: () => void;
@@ -140,18 +143,36 @@ function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = 
   const [issuedAt, setIssuedAt] = useState((invoice ? invoice.issuedAt : prefill?.issuedAt) ?? '');
   const [links, setLinks] = useState<DraftLink[]>(() => {
     const current = (invoice?.links ?? []).map(({ allocatedAmount, ...link }) => ({ ...link, allocation: decimalToInput(allocatedAmount) }));
-    if (order && !current.some((link) => orderKey(order) === orderKey(link))) current.push({ ...order, allocation: '' });
+    if (order && (!prefill || (order.supplierId && (!supplierId || supplierId === order.supplierId))) &&
+      !current.some((link) => orderKey(order) === orderKey(link))) current.push({ ...order, allocation: '' });
     return current;
   });
   const [formError, setFormError] = useState('');
+  const [supplierChanged, setSupplierChanged] = useState(false);
   const mutation = useMutation((key, body: InvoiceInput | InvoiceUpdate) => invoice
     ? api.put<{ data: Invoice }>(`/purchase-invoices/${encodeURIComponent(invoice.id)}`, body, { idempotencyKey: key })
     : api.post<{ data: Invoice }>('/purchase-invoices', body, { idempotencyKey: key }));
   const parsedAmount = parseDecimalInput(amount);
   const canReuseUnknownCurrency = !!(invoice?.amount && invoice.currency === null && parsedAmount !== null && compareDecimal(parsedAmount, invoice.amount) === 0);
   const proposedAllocation = !invoice && links.length === 1 && parsedAmount !== null && !links[0].allocation;
-  const mismatched = !!(order?.supplierId && supplierId && order.supplierId !== supplierId &&
-    links.some((link) => orderKey(link) === orderKey(order)));
+  const originalLinks = new Set(invoice?.links.map(orderKey));
+  const mismatched = !!supplierId && links.some((link) =>
+    (originalLinks.has(orderKey(link)) && invoice?.supplierId && invoice.supplierId !== supplierId) ||
+    (order && orderKey(link) === orderKey(order) && order.supplierId && order.supplierId !== supplierId));
+  function changeSupplier(next: string) {
+    if (next === supplierId) return;
+    const compatible = links.filter((link) => originalLinks.has(orderKey(link)) ||
+      (order && orderKey(link) === orderKey(order) && order.supplierId && order.supplierId === next));
+    setSupplierChanged(compatible.length < links.length);
+    setLinks(compatible);
+    setSupplierId(next);
+    setFormError('');
+  }
+
+  function removeLink(key: string) {
+    setLinks((current) => current.filter((link) => orderKey(link) !== key));
+  }
+
   function setAllocation(key: string, allocation: string) {
     setLinks((current) => current.map((link) => orderKey(link) === key ? { ...link, allocation } : link));
   }
@@ -197,10 +218,10 @@ function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = 
 
   return (
     <form className="stack" onSubmit={submit}>
-      {mismatched && <p role="alert">El proveedor de esta factura no corresponde a la OC.</p>}
+      {mismatched && <p role="alert">Revisá las OC ya vinculadas antes de confirmar el cambio de proveedor.</p>}
       {lockedSupplier ? <DefList items={[[ 'Proveedor confirmado', invoice?.supplierName || order?.supplierName || lockedSupplier ]]} /> : (
         <SelectField entity="suppliers" label="Proveedor de la factura" value={supplierId} options={[]} placeholder="Elegí el proveedor" required
-          onChange={(event) => setSupplierId(event.target.value)} />
+          onChange={(event) => changeSupplier(event.target.value)} />
       )}
       {linkOnly && invoice ? <DefList items={[
         ['Factura', invoice.number],
@@ -229,13 +250,14 @@ function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = 
         </>
       )}
       <h3>Órdenes vinculadas</h3>
-      {links.length === 0 && <p className="small muted">Sin órdenes vinculadas.</p>}
+      {prefill ? <p role="status">OC seleccionadas: {links.length}</p> : links.length === 0 && <p className="small muted">Sin órdenes vinculadas.</p>}
+      {supplierChanged && <p role="status">Se quitaron las OC de la selección anterior. Revisá las órdenes del proveedor elegido.</p>}
       {links.map((link) => (
         <div key={orderKey(link)} className="formgrid">
           <TextField label={`Asignado a ${orderLabel(link)}`} inputMode="decimal" placeholder="No informado" value={link.allocation}
             hint={link.workName || undefined} onChange={(event) => setAllocation(orderKey(link), event.target.value)} />
           {(prefill || !order || orderKey(order) !== orderKey(link)) && <div className="row">
-            <Button variant="ghost" onClick={() => setLinks((current) => current.filter((item) => orderKey(item) !== orderKey(link)))}>
+            <Button variant="ghost" onClick={() => removeLink(orderKey(link))}>
               Quitar OC-{link.orderNumber}
             </Button>
           </div>}
@@ -245,7 +267,9 @@ function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = 
         <Button variant="sec" onClick={() => setAllocation(orderKey(links[0]), amount)}>Asignar el total a esta OC</Button>
       </div>}
       {supplierId && !mismatched && <OrderPicker key={supplierId} supplierId={supplierId} links={links}
-        onPick={(link) => setLinks((current) => [...current, { ...link, allocation: '' }])} />}
+        direct={!!prefill} initialOrderType={initialOrderType} onRemove={prefill ? removeLink : undefined}
+        onPick={(link) => setLinks((current) => current.some((item) => orderKey(item) === orderKey(link)) ? current :
+          [...current, { ...link, allocation: '' }])} />}
       {formError && <p className="alert" role="alert">{formError}</p>}
       <ErrorBox error={mutation.error} />
       {mutation.error?.code === 'INVOICE_MATCH' && onReview &&
@@ -264,48 +288,103 @@ function InvoiceEditor({ order, invoice, prefill, numberPreset = '', linkOnly = 
   );
 }
 
-function OrderPicker({ supplierId, links, onPick }: {
-  supplierId: string; links: DraftLink[]; onPick: (link: Omit<OrderLink, 'allocatedAmount'>) => void;
+type OrderChoices = {
+  supplierId: string;
+  links: DraftLink[];
+  onPick: (link: Omit<OrderLink, 'allocatedAmount'>) => void;
+  onRemove?: (key: string) => void;
+};
+
+function OrderPicker({ direct, initialOrderType = 'OPERATIONAL', ...choices }: OrderChoices & {
+  direct: boolean;
+  initialOrderType?: OrderLink['orderType'];
 }) {
   const [open, setOpen] = useState(false);
-  const [orderType, setOrderType] = useState<OrderLink['orderType']>('OPERATIONAL');
+  const [orderType, setOrderType] = useState(initialOrderType);
   const [number, setNumber] = useState('');
-  const historical = orderType === 'HISTORICAL';
-  const exact = number.trim().replace(/^OC-/i, '');
+  const [page, setPage] = useState(1);
+  const exact = number.trim().replace(/^OC-\s*/i, '');
   const valid = /^\d+$/.test(exact) && Number(exact) > 0 && Number(exact) <= 2147483647;
-  const list = usePaged<Schemas['OrderDetail'] | Schemas['HistoricalOrderListItem']>(
-    open && (!exact || valid) ? historical ? '/historical-purchase-orders' : '/purchase-orders' : null,
-    { supplierId, number: valid ? exact : undefined, ...(historical ? { includeUnmatchedSupplier: true } : {}) }, 10);
-  return (
+  const queryNumber = valid ? Number(exact) : undefined;
+  const picker = (direct || open) && <div className="stack" role="region" aria-label="Órdenes del proveedor">
+    <div className="formgrid">
+      <SelectField label="Origen de la OC" value={orderType} options={[
+        { value: 'OPERATIONAL', label: 'Operativas' }, { value: 'HISTORICAL', label: 'Históricas' },
+      ]} onChange={(event) => { setOrderType(event.target.value as OrderLink['orderType']); setPage(1); }} />
+      <TextField label="Número de OC para vincular" type="search" value={number} onChange={(event) => { setNumber(event.target.value); setPage(1); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
+        error={exact && !valid ? 'Ingresá un número de OC válido.' : undefined} />
+    </div>
+    {(!exact || valid) && <OrderChoicePage key={`${orderType}:${queryNumber ?? ''}:${page}`} {...choices}
+      orderType={orderType} number={queryNumber} page={page} setPage={setPage} />}
+  </div>;
+  return direct ? picker : (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Buscar otras OC del proveedor</summary>
-      {open && <div className="stack">
-        <div className="formgrid">
-          <SelectField label="Origen de la OC" value={orderType} options={[
-            { value: 'OPERATIONAL', label: 'Operativas' }, { value: 'HISTORICAL', label: 'Históricas' },
-          ]} onChange={(event) => setOrderType(event.target.value as OrderLink['orderType'])} />
-          <TextField label="Número de OC para vincular" type="search" value={number} onChange={(event) => setNumber(event.target.value)}
-            error={exact && !valid ? 'Ingresá un número de OC válido.' : undefined} />
-        </div>
-        {(!exact || valid) && (list.loading || (!list.data && !list.error) ? <Loading /> : list.error ?
-          <ErrorBox error={list.error} onRetry={list.reload} /> : (
-            <>
-              {!list.rows.length && <Empty title="Sin órdenes compatibles" />}
-              {list.rows.filter((row) => ('supplierName' in row) === historical).map((row) => {
-                const link = { orderType, orderId: row.id, orderNumber: row.number, workId: row.workId,
-                  workName: 'workName' in row ? row.workName || null : null };
-                const selected = links.some((item) => orderKey(item) === orderKey(link));
-                return <div className="row" key={row.id} style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                  <span>{orderLabel(link)}{!row.supplierId ? ' · Proveedor sin vincular' : ''}</span>
-                  <Button variant="sec" disabled={selected} onClick={() => onPick(link)}>
-                    {selected ? 'Seleccionada' : `Agregar OC-${row.number}`}
-                  </Button>
-                </div>;
-              })}
-              <PagerBar pagination={list.pagination} page={list.page} setPage={list.setPage} />
-            </>
-          ))}
-      </div>}
+      {picker}
     </details>
   );
+}
+
+function OrderChoicePage({ supplierId, orderType, number, page, setPage, links, onPick, onRemove }: OrderChoices & {
+  orderType: OrderLink['orderType']; number?: number; page: number; setPage: (page: number) => void;
+}) {
+  const historical = orderType === 'HISTORICAL';
+  const includeUnmatchedSupplier = historical && number !== undefined;
+  const list = useApi<Page<Schemas['OrderDetail'] | Schemas['HistoricalOrderListItem']>>(
+    historical ? '/historical-purchase-orders' : '/purchase-orders',
+    { supplierId, number, includeUnmatchedSupplier: includeUnmatchedSupplier || undefined, page, pageSize: 10 });
+  if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
+  if (list.loading || !list.data) return <Loading />;
+  const rows = list.data.data.filter((row) => ('recordedAt' in row) === historical &&
+    (row.supplierId === supplierId || (includeUnmatchedSupplier && row.supplierId === null && row.number === number)));
+  return <>
+    {!rows.length && <Empty title="Sin órdenes compatibles" />}
+    {rows.map((row) => {
+      const archived = 'recordedAt' in row;
+      const link = { orderType, orderId: row.id, orderNumber: row.number, workId: row.workId,
+        workName: archived ? row.workName || null : row.work?.name ?? null };
+      const selected = links.some((item) => orderKey(item) === orderKey(link));
+      return <Card key={row.id}>
+        <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between', overflowWrap: 'anywhere' }}>
+          <div className="stack" style={{ minWidth: 0 }}>
+            <strong>{orderLabel(link)}{selected ? ' · Seleccionada' : ''}</strong>
+            <DefList items={[
+              [archived ? 'Fecha de registro' : 'Fecha', formatDate(archived ? row.recordedAt : row.createdAt)],
+              ['Obra', link.workName ?? (archived ? 'No informada' : 'Compra general')],
+              ['Facturas asociadas', <OrderInvoiceReferences orderType={orderType} orderId={row.id} />],
+              ...(archived && row.supplierId === null ? [
+                ['Proveedor original', row.supplierName || 'No informado'],
+              ] as [string, string][] : []),
+            ]} />
+            {row.supplierId === null && <p className="small">Proveedor sin vincular. Verificá que corresponda antes de agregar la OC.</p>}
+          </div>
+          <Button variant="sec" disabled={selected && !onRemove}
+            aria-label={selected && onRemove ? `Quitar OC-${row.number} de la selección` : undefined}
+            onClick={() => selected ? onRemove?.(orderKey(link)) : onPick(link)}>
+            {selected ? onRemove ? `Quitar OC-${row.number}` : 'Seleccionada' : `Agregar OC-${row.number}`}
+          </Button>
+        </div>
+      </Card>;
+    })}
+    <PagerBar pagination={list.data.pagination} page={page} setPage={setPage} />
+  </>;
+}
+
+function OrderInvoiceReferences({ orderType, orderId }: Pick<OrderLink, 'orderType' | 'orderId'>) {
+  const [page, setPage] = useState(1);
+  const invoices = useApi<Page<Schemas['PurchaseInvoiceListItem']>>('/purchase-invoices', { orderType, orderId, page, pageSize: 10 });
+  if (invoices.error) return <>No se pudieron consultar las facturas asociadas.{' '}
+    <Button variant="ghost" size="sm" onClick={invoices.reload}>Reintentar</Button>
+  </>;
+  const pagination = invoices.data?.pagination;
+  return <>
+    {invoices.loading || pagination?.page !== page ? 'Consultando facturas asociadas…' :
+      pagination.total ? `${pagination.total} en total · ${invoices.data?.data.map(({ number }) => number).join(', ')}` : 'Sin facturas asociadas'}
+    {pagination && pagination.total > pagination.pageSize && <span className="row">
+      <Button variant="ghost" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Comprobantes anteriores</Button>
+      <Button variant="ghost" size="sm" disabled={page * pagination.pageSize >= pagination.total}
+        onClick={() => setPage(page + 1)}>Más comprobantes</Button>
+    </span>}
+  </>;
 }
