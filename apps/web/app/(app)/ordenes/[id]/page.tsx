@@ -2,11 +2,11 @@
 import { OrderInvoices } from '@/components/compras/OrderInvoices';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
-import { Download, Pencil, PackageCheck, Send, XCircle } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Download, Pencil, PackageCheck, Send, Share2, XCircle } from 'lucide-react';
 import { Page, RequirePerm } from '@/components/shell';
 import { Button, Card, Confirm, DataTable, DefList, ErrorBox, Loading, Modal, Mono, TextArea, TextField, useToast } from '@/components/ui';
-import { api, type Schemas } from '@/lib/api';
+import { api, onUnauthorized, type Schemas } from '@/lib/api';
 import { useApi, useMutation } from '@/lib/hooks';
 import { useSession } from '@/lib/session';
 import { formatDateTime, formatMoney, formatQty, parseDecimalInput } from '@/lib/format';
@@ -31,9 +31,117 @@ function LineAmount({ line, currency }: { line: PricedLine; currency: string }) 
   return <span data-testid="oc-line-amount">{formatMoney(line.lineAmount, currency)}</span>;
 }
 
-function Detalle() {
-  const { id } = useParams<{ id: string }>();
-  const { can } = useSession();
+function OrderPdfActions({ id, number, shareable }: { id: string; number: OrderDetail['number']; shareable: boolean }) {
+  const toast = useToast();
+  const [supported, setSupported] = useState(false);
+  const [prepared, setPrepared] = useState<File | null>(null);
+  const [busy, setBusy] = useState<'download' | 'share' | null>(null);
+  const operation = useRef<AbortController | null>(null);
+  const path = `/purchase-orders/${id}/pdf`;
+  const filename = `OC-${number}.pdf`;
+
+  useEffect(() => {
+    if (!shareable) return;
+    const touch = window.matchMedia('(pointer: coarse)');
+    const checkSupport = () => setSupported(
+      touch.matches &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [new File(['%PDF-'], filename, { type: 'application/pdf' })] }),
+    );
+    checkSupport();
+    touch.addEventListener('change', checkSupport);
+    return () => touch.removeEventListener('change', checkSupport);
+  }, [filename, shareable]);
+
+  useLayoutEffect(() => {
+    const discard = () => {
+      operation.current?.abort();
+      setPrepared(null);
+    };
+    const unsubscribe = onUnauthorized(discard);
+    window.addEventListener('pagehide', discard);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pagehide', discard);
+      operation.current?.abort();
+      operation.current = null;
+    };
+  }, []);
+
+  const pdf = async (action: 'download' | 'share') => {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    const { signal } = controller;
+    setBusy(action);
+    setPrepared(null);
+    try {
+      if (action === 'download') {
+        await api.download(path, undefined, filename);
+        if (!signal.aborted) toast.success('PDF de la orden descargado', { description: filename });
+        return;
+      }
+
+      let file = prepared;
+      if (!file) {
+        const { blob } = await api.binary(path, { signal }, filename, true);
+        if (signal.aborted) return;
+        file = new File([blob], filename, { type: 'application/pdf' });
+      }
+      const data = { files: [file] };
+      if (!navigator.canShare(data)) {
+        setSupported(false);
+        throw new Error('Este dispositivo no puede compartir el archivo. Podés descargarlo con el botón PDF.');
+      }
+
+      const active = navigator.userActivation?.isActive;
+      if (!prepared && active === false) {
+        setPrepared(file);
+        return;
+      }
+      try {
+        await navigator.share(data);
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e instanceof DOMException) {
+          if (e.name === 'AbortError') return;
+          // El navegador puede exigir otro gesto al volver de la petición.
+          if (!prepared && e.name === 'NotAllowedError') {
+            setPrepared(file);
+            return;
+          }
+        }
+        throw new Error('Volvé a intentar o descargá el archivo con el botón PDF.');
+      }
+    } catch (e) {
+      if (!signal.aborted) {
+        toast.failure(action === 'share' ? 'No se pudo compartir el PDF' : 'No se pudo descargar el PDF', e);
+      }
+    } finally {
+      if (operation.current === controller) {
+        operation.current = null;
+        setBusy(null);
+      }
+    }
+  };
+
+  return (
+    <>
+      <Button variant="sec" onClick={() => pdf('download')} disabled={!!busy} loading={busy === 'download'}>
+        <Download size={16} /> PDF
+      </Button>
+      {shareable && supported && (
+        <Button variant="sec" onClick={() => pdf('share')} disabled={!!busy} loading={busy === 'share'}>
+          <Share2 size={16} /> {prepared ? 'Compartir PDF preparado' : 'Compartir PDF'}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function Detalle({ id }: { id: string }) {
+  const { can, user } = useSession();
   const toast = useToast();
   const lk = useLookups({ suppliers: true });
   const o = useApi<{ data: VisibleOrder }>(`/purchase-orders/${id}`);
@@ -42,7 +150,6 @@ function Detalle() {
   const [editing, setEditing] = useState(false);
   const [updatingPrices, setUpdatingPrices] = useState(false);
   const [receiving, setReceiving] = useState(false);
-  const [pdfBusy, setPdfBusy] = useState(false);
   const changeStatus = useMutation((_k: string, s: 'ISSUED' | 'CANCELLED') => api.post(`/purchase-orders/${id}/status`, { status: s }));
   const refresh = () => {
     o.reload();
@@ -55,7 +162,8 @@ function Detalle() {
   const ord = o.data.data;
   const full = isFull(ord) ? ord : null;
   const manage = can('processPurchases') && !!full;
-  const canUpdatePrices = manage && ['ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(ord.status);
+  const issued = ['ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(ord.status);
+  const canUpdatePrices = manage && issued;
 
   const doStatus = async () => {
     if (!status) return;
@@ -66,17 +174,6 @@ function Detalle() {
     }
     refresh();
   };
-  const pdf = async () => {
-    setPdfBusy(true);
-    try {
-      await api.download(`/purchase-orders/${id}/pdf`, undefined, `OC-${ord.number}.pdf`);
-      toast.success('PDF de la orden descargado', { description: `OC-${ord.number}.pdf` });
-    } catch (e) {
-      toast.failure('No se pudo descargar el PDF', e);
-    } finally {
-      setPdfBusy(false);
-    }
-  };
 
   return (
     <Page
@@ -85,9 +182,7 @@ function Detalle() {
       actions={
         <>
           {can('readEconomic') && full && (
-            <Button variant="sec" onClick={pdf} loading={pdfBusy}>
-              <Download size={16} /> PDF
-            </Button>
+            <OrderPdfActions key={`${user?.id}:${tick}:${full.updatedAt}`} id={id} number={ord.number} shareable={issued && !o.loading} />
           )}
           {manage && ord.status === 'DRAFT' && (
             <Button variant="sec" onClick={() => setEditing(true)}>
@@ -362,10 +457,11 @@ function EditDraft({ order, lk, onClose, onSaved }: { order: OrderDetail; lk: Re
 }
 
 export default function OrdenDetallePage() {
+  const { id } = useParams<{ id: string }>();
   const { can } = useSession();
   return (
     <RequirePerm ok={can('readOrders')}>
-      <Detalle />
+      <Detalle key={id} id={id} />
     </RequirePerm>
   );
 }

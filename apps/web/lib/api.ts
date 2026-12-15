@@ -175,6 +175,21 @@ async function json<T>(
   return (await res.json()) as T;
 }
 
+async function binary(
+  path: string,
+  { query, body, signal }: RequestOptions = {},
+  fallbackName = 'descarga',
+  forceFilename = false,
+) {
+  const res = await send(body === undefined ? 'GET' : 'POST', path, { query, body, signal });
+  const blob = await res.blob();
+  const cd = res.headers.get('content-disposition') ?? '';
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  // Los reportes exportados desde la UI pueden imponer un nombre en español; otros respetan el servidor.
+  const name = forceFilename ? fallbackName : m ? decodeURIComponent(m[1]) : fallbackName;
+  return { blob, name };
+}
+
 export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) =>
     json<T>('GET', path, { query, signal }),
@@ -194,6 +209,7 @@ export const api = {
     const res = await send('POST', path, { body });
     return URL.createObjectURL(await res.blob());
   },
+  binary,
   /** Descarga binaria (PDF/XLSX/CSV) respetando Content-Disposition. */
   async download(
     path: string,
@@ -202,16 +218,7 @@ export const api = {
     forceFilename = false,
     body?: unknown,
   ) {
-    const res = await send(body === undefined ? 'GET' : 'POST', path, { query, body });
-    const blob = await res.blob();
-    const cd = res.headers.get('content-disposition') ?? '';
-    const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-    // Los reportes exportados desde la UI pueden imponer un nombre en español; otros respetan el servidor.
-    const name = forceFilename
-      ? fallbackName
-      : m
-        ? decodeURIComponent(m[1])
-        : fallbackName;
+    const { blob, name } = await binary(path, { query, body }, fallbackName, forceFilename);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

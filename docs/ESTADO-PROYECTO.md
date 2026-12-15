@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 15/12/2026 · ID 13 · Compartir el PDF de una OC
+
+Codex agregó **Compartir PDF** en `main` local sobre `d27424f9dc5aabe8dbbf3ed94f6263f5a5d12c00`. La acción está disponible en móviles compatibles para perfiles con permiso económico y acceso al detalle completo de una OC emitida o recibida parcial o totalmente. El menú nativo recibe el archivo `OC-{número}.pdf` con los bytes entregados por el endpoint existente. Desde ese menú el comprador puede elegir WhatsApp. La descarga **PDF** sigue disponible.
+
+Si vence la activación del primer toque mientras llega el archivo, **Compartir PDF preparado** permite abrir el menú con un segundo toque. El archivo queda en memoria hasta usarlo, cambiar de OC, actualizar sus datos, perder la sesión o salir de la pantalla. La cancelación del menú es silenciosa. [Web Share API](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share).
+
+**Verificación local.** Typecheck y build de Web aprobados, 106 pruebas unitarias de Web y 20 casos Playwright contra la API y PostgreSQL de prueba local, con healthcheck HTTP 200. `order-pdf-share-mobile.spec.ts` verifica el nombre, el MIME y los bytes del PDF a 390 y 360 px. También cubre la pérdida de activación, las operaciones simultáneas, la cancelación, los errores, la compatibilidad, los permisos y el descarte del archivo preparado. `flows.spec.ts` conservó el caso (f) de emisión y descarga. Los logs y el PDF sintético están en `~/.local/state/ceo-construcciones-codex/mission13.Otm7F2pW/`.
+
+El cambio queda en el árbol local de `main`, sin commit, PR ni despliegue. La prueba de envío por WhatsApp en Android e iPhone sigue pendiente en 13.2. La próxima misión es ID 14. [Seguimiento de puesta en marcha](PLAN-PUESTA-EN-MARCHA-CEO.md#id-13--compartir-el-pdf-de-una-oc).
+
 ## 15/12/2026 · ID 12C.1 · Carga PDF y vinculación de facturas
 
 Codex implementó en `main` local, sobre `85d6adf906c32d9c578ae2386446087b5f2c8243`, una zona para arrastrar PDF con el mismo procesamiento secuencial y local del selector nativo. La revisión muestra directamente las OC del proveedor, en páginas de diez por número descendente, con fecha, obra y comprobantes asociados. Las OC históricas sin proveedor vinculado se ofrecen por búsqueda exacta y requieren selección explícita. Las selecciones se conservan al cambiar de página, número u origen. Cambiar de proveedor retira las selecciones nuevas que requieren revisión y bloquea el envío de vínculos existentes incompatibles.

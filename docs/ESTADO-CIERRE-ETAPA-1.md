@@ -1,5 +1,7 @@
 # Estado del cierre de Etapa 1
 
+**15/12/2026 · ID 13, PDF de OC en móvil.** Codex verificó la entrega del archivo emitido al menú de compartir simulado y la descarga convencional en `main` local. Falta validar el envío por WhatsApp en Android e iPhone. [Evidencia en el estado del proyecto](ESTADO-PROYECTO.md#15122026--id-13--compartir-el-pdf-de-una-oc).
+
 **30/11/2026 · ID 04, precios pendientes y estimativos en OC.** Codex implementó y verificó el cambio en `preproduccion` local con PostgreSQL aislado. Las recepciones operan por cantidad y el PDF conserva el precio registrado al emitir. La validación operativa de CEO sigue pendiente. [Evidencia en el estado del proyecto](ESTADO-PROYECTO.md).
 
 **24/11/2026 · Presentaciones de compra y alta de presupuestos.** Se verificó localmente la legibilidad de Costos de referencia y el alta de presupuestos con las opciones de plantilla ocultas temporalmente. La evidencia para 3.6, 3.7 y 3.9 figura en el [estado del proyecto](ESTADO-PROYECTO.md).

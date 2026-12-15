@@ -115,10 +115,12 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 #### ID 13 — Compartir el PDF de una OC
 
-- [ ] **13.1 — Compartir desde celular.** En el detalle de una OC autorizada, disponer de una acción visible y sencilla para compartir el **archivo PDF real** directamente mediante el menú nativo del dispositivo (WhatsApp como destino elegido por el usuario). No requerir descargar y buscar el archivo manualmente, ni limitarlo a un enlace o texto. Reutilizar el PDF emitido y sus permisos; no regenerar un histórico alterando importes. Mantener descarga en computadora y alternativa de descarga si el dispositivo no permite compartir archivos; cancelación normal sin error falso ni envío automático.
+- [x] **13.1 — Compartir desde celular.** En el detalle de una OC autorizada, disponer de una acción visible y sencilla para compartir el **archivo PDF real** directamente mediante el menú nativo del dispositivo (WhatsApp como destino elegido por el usuario). No requerir descargar y buscar el archivo manualmente, ni limitarlo a un enlace o texto. Reutilizar el PDF emitido y sus permisos; no regenerar un histórico alterando importes. Mantener descarga en computadora y alternativa de descarga si el dispositivo no permite compartir archivos; cancelación normal sin error falso ni envío automático.
 - [ ] **13.2 — Validación real.** Probar Android y iPhone, navegador e instalación en inicio/PWA cuando corresponda. Comprobar adjunto correcto, nombre, elección de contacto, cancelación, incompatibilidad, errores y sesión/permisos. Probar escritorio con descarga convencional. La simulación del menú por tests no sustituye la prueba en dispositivos reales.
 
 **Cierre:** el comprador puede emitir desde el celular y enviar el PDF por WhatsApp sin una descarga manual previa. No contratar API de WhatsApp para esta función.
+
+**Avance al 15/12/2026 · Codex.** 13.1 verificado técnicamente en `main` local con Playwright y el PDF servido por la API. 13.2 queda pendiente de comprobar el envío por WhatsApp en Android e iPhone con Alejo. [Evidencia técnica](ESTADO-PROYECTO.md#15122026--id-13--compartir-el-pdf-de-una-oc).
 
 #### ID 14 — Sesiones de 12 horas
 
@@ -205,4 +207,4 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 | 11/12/2026 | 11C.2 | Importador y ensayo local con la fuente original verificados. | Codex y [evidencia agregada](ANALISIS-MIGRACION-FIREBASE-CEO.md). | Revisar el ensayo y excepciones antes de iniciar 12C. |
 | 11/12/2026 | 12C | Implementación local de carga PDF y lectura QR con muestras sintéticas. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr). | Validación con facturas reales autorizadas de CEO. |
 
-**Próxima misión:** ID 13, compartir el PDF real de la OC mediante WhatsApp desde el celular. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.
+**Próxima misión:** ID 14, sesiones de 12 horas. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.
