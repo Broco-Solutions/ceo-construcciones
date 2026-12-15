@@ -341,7 +341,7 @@ test('(f) Compras crea y emite la OC y descarga el PDF', async ({ page }) => {
   await toast(page, `Orden ${st.orderNumber} emitida`);
   const [dl] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'PDF' }).click(),
+    page.getByRole('button', { name: 'PDF', exact: true }).click(),
   ]);
   expect(dl.suggestedFilename()).toMatch(/\.pdf$/);
   const path = await dl.path();
