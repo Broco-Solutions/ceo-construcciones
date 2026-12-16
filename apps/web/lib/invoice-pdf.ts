@@ -7,10 +7,43 @@ export const INVOICE_PDF_LIMITS = {
   pages: 20,
   canvasSide: 2400,
   canvasPixels: 4_000_000,
+  orderReferences: 20,
 } as const;
 
 type ParsedQr = Exclude<InvoiceQrResult, { error: string }>;
-export type InvoicePdfResult = { invoices: ParsedQr[]; message?: string };
+export type InvoiceOrderReference = { number: number; sources: ('filename' | 'text')[] };
+export type InvoicePdfResult = { invoices: ParsedQr[]; orderReferences: InvoiceOrderReference[]; message?: string };
+
+// Require an explicit label and a standalone integer, excluding dates, amounts and document numbers.
+const orderReferencePattern = /(?<![\p{L}\p{N}])(?:orden\s+de\s+compra|(?:n(?:[oº°.]|ro\.?)?\s+|\/{3}\s*)orden|oc)(?:\s*[:#–-]\s*|\s+)(\d{1,10})(?![\p{L}\p{N}]|[.,/–-]\s*\d)/giu;
+
+type PageTextItem = Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items'][number];
+
+function* textLines(items: PageTextItem[]) {
+  let line = '';
+  let previous: Extract<PageTextItem, { str: string }> | undefined;
+  for (const item of items) {
+    if (!('str' in item)) continue;
+    let separator = '';
+    if (previous) {
+      const gap = item.transform[4] - (previous.transform[4] + previous.width);
+      const height = Math.min(previous.height, item.height);
+      const adjacent = !previous.hasEOL && height > 0 &&
+        Math.abs(item.transform[5] - previous.transform[5]) <= height * 0.25 &&
+        gap >= -height * 0.25 && gap <= height * 1.5 &&
+        previous.transform[1] === 0 && item.transform[1] === 0;
+      if (!adjacent) {
+        yield line;
+        line = '';
+      } else if (gap > height * 0.1) {
+        separator = ' ';
+      }
+    }
+    line += separator + item.str;
+    previous = item;
+  }
+  if (line) yield line;
+}
 
 async function scanPage(
   page: PDFPageProxy,
@@ -75,18 +108,40 @@ async function scanPage(
 
 export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<InvoicePdfResult> {
   signal?.throwIfAborted();
-  if (file.size > INVOICE_PDF_LIMITS.bytes) return { invoices: [], message: 'El archivo supera los 20 MB.' };
-  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return { invoices: [], message: 'Seleccioná un archivo PDF.' };
+  if (file.size > INVOICE_PDF_LIMITS.bytes) return { invoices: [], orderReferences: [], message: 'El archivo supera los 20 MB.' };
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    return { invoices: [], orderReferences: [], message: 'Seleccioná un archivo PDF.' };
+  }
 
   const found = new Map<string, ParsedQr>();
+  const references = new Map<number, InvoiceOrderReference>();
+  let referencesTruncated = false;
+  let textReadFailed = false;
+  let qrReadFailed = false;
   let message: string | undefined;
   let qrError: string | undefined;
+  function collectReferences(text: string, source: InvoiceOrderReference['sources'][number]) {
+    for (const [, digits] of text.matchAll(orderReferencePattern)) {
+      const number = Number(digits);
+      if (number < 1 || number > 2147483647) continue;
+      const previous = references.get(number);
+      if (previous) {
+        if (!previous.sources.includes(source)) previous.sources.push(source);
+      } else if (references.size < INVOICE_PDF_LIMITS.orderReferences) {
+        references.set(number, { number, sources: [source] });
+      } else {
+        referencesTruncated = true;
+      }
+    }
+  }
+
   try {
     const data = new Uint8Array(await file.arrayBuffer());
     signal?.throwIfAborted();
     if (!new TextDecoder().decode(data.subarray(0, 1024)).includes('%PDF-')) {
-      return { invoices: [], message: 'El archivo está dañado o no tiene formato PDF.' };
+      return { invoices: [], orderReferences: [], message: 'El archivo está dañado o no tiene formato PDF.' };
     }
+    collectReferences(file.name.replace(/\.pdf$/i, '').replaceAll('_', ' '), 'filename');
     const [pdfjs, { default: decode }] = await Promise.all([
       import('pdfjs-dist/legacy/build/pdf.mjs'),
       import('jsqr'),
@@ -111,6 +166,14 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
         signal?.throwIfAborted();
         const page = await pdf.getPage(index);
         try {
+          try {
+            const content = await page.getTextContent();
+            signal?.throwIfAborted();
+            for (const line of textLines(content.items)) collectReferences(line, 'text');
+          } catch {
+            signal?.throwIfAborted();
+            textReadFailed = true;
+          }
           await scanPage(page, canvas, decode, pdfjs.AnnotationMode.DISABLE, signal, (text) => {
             const result = parseInvoiceQr(text);
             if ('error' in result) {
@@ -121,6 +184,9 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
             const key = issuerTaxId && documentType && number ? JSON.stringify([issuerTaxId, documentType, number]) : text;
             const previous = found.get(key);
             if (!previous || result.issues.length < previous.issues.length) found.set(key, result);
+          }).catch(() => {
+            signal?.throwIfAborted();
+            qrReadFailed = true;
           });
         } finally {
           page.cleanup();
@@ -138,6 +204,13 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
       : 'No se pudo leer el PDF. Revisá si está dañado.';
   }
 
-  if (found.size > 1) message = 'El PDF contiene distintos comprobantes. Elegí cuál revisar.';
-  return { invoices: [...found.values()], message: message ?? (!found.size ? qrError ?? 'No se encontró un QR fiscal legible.' : undefined) };
+  const notices = [
+    message,
+    found.size > 1 ? 'El PDF contiene distintos comprobantes. Elegí cuál revisar.' : undefined,
+    qrReadFailed ? 'No se pudo revisar el QR en todas las páginas inspeccionadas.' : undefined,
+    !found.size && !message ? qrError ?? 'No se encontró un QR fiscal legible.' : undefined,
+    textReadFailed ? 'No se pudo leer el texto en todas las páginas inspeccionadas.' : undefined,
+    referencesTruncated ? `Se muestran las primeras ${INVOICE_PDF_LIMITS.orderReferences} referencias de OC. Buscá las demás manualmente.` : undefined,
+  ];
+  return { invoices: [...found.values()], orderReferences: [...references.values()], message: notices.filter(Boolean).join(' ') || undefined };
 }

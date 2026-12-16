@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Card, DefList, Empty, ErrorBox, Loading, PagerBar, SelectField, TextField } from '@/components/ui';
 import { api, type Page, type Schemas } from '@/lib/api';
 import { compareDecimal, decimalToInput, formatDate, formatDateTime, formatMoney, parseDecimalInput } from '@/lib/format';
 import { useApi, useMutation, usePaged } from '@/lib/hooks';
+import type { InvoiceOrderReference } from '@/lib/invoice-pdf';
 import { normalizeInvoiceTaxId, validInvoiceTaxId } from '@/lib/invoice-qr';
 
 type Invoice = Schemas['PurchaseInvoiceDetail'];
@@ -30,12 +31,13 @@ export const orderLabel = (order: Pick<OrderLink, 'orderType' | 'orderNumber'>) 
 export const invoiceMoney = (amount: string | null, currency: string | null) =>
   amount === null ? 'No informado' : currency ? formatMoney(amount, currency) : `${formatMoney(amount)} · Moneda no informada`;
 
-export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderType, onCancel, onSaved }: {
+export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderType, orderReferences, onCancel, onSaved }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
   prefill?: InvoicePrefill;
   candidates?: Schemas['PurchaseInvoiceListItem'][];
   initialOrderType?: OrderLink['orderType'];
+  orderReferences?: InvoiceOrderReference[];
   onCancel: () => void;
   onSaved: (invoice: Invoice) => void;
 }) {
@@ -82,6 +84,7 @@ export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderT
       )}
       {mode === 'NEW' || invoice ? (
         <InvoiceEditor key={invoice?.id} order={order} invoice={invoice} prefill={prefill} initialOrderType={initialOrderType}
+          orderReferences={orderReferences}
           numberPreset={number} onCancel={onCancel} onSaved={onSaved}
           onReview={(value) => { void showMatches(value); }} />
       ) : selected ? (
@@ -89,6 +92,7 @@ export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderT
           existing.loading || existing.data?.data.id !== selected ? <Loading /> :
             <>
               <InvoiceEditor key={`${selected}:${correcting}`} order={order} invoice={existing.data.data}
+                orderReferences={orderReferences}
                 prefill={prefill} initialOrderType={initialOrderType} linkOnly={!correcting}
                 onCancel={() => { setSelected(''); setCorrecting(false); }} onSaved={onSaved} />
               {prefill && !correcting && <Button variant="sec" onClick={() => setCorrecting(true)}>Corregir datos de la factura existente</Button>}
@@ -122,11 +126,12 @@ export function InvoiceForm({ order, invoice, prefill, candidates, initialOrderT
   );
 }
 
-function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
+function InvoiceEditor({ order, invoice, prefill, initialOrderType, orderReferences, numberPreset = '', linkOnly = false, onCancel, onSaved, onReview }: {
   order?: InvoiceOrder;
   invoice?: Invoice;
   prefill?: InvoicePrefill;
   initialOrderType?: OrderLink['orderType'];
+  orderReferences?: InvoiceOrderReference[];
   numberPreset?: string;
   linkOnly?: boolean;
   onCancel: () => void;
@@ -149,6 +154,7 @@ function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset
   });
   const [formError, setFormError] = useState('');
   const [supplierChanged, setSupplierChanged] = useState(false);
+  const [discardedSuggestions, setDiscardedSuggestions] = useState(false);
   const mutation = useMutation((key, body: InvoiceInput | InvoiceUpdate) => invoice
     ? api.put<{ data: Invoice }>(`/purchase-invoices/${encodeURIComponent(invoice.id)}`, body, { idempotencyKey: key })
     : api.post<{ data: Invoice }>('/purchase-invoices', body, { idempotencyKey: key }));
@@ -171,6 +177,14 @@ function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset
 
   function removeLink(key: string) {
     setLinks((current) => current.filter((link) => orderKey(link) !== key));
+  }
+
+  function addLinks(orders: OrderChoiceLink[]) {
+    setLinks((current) => {
+      const additions = new Map(orders.map((link) => [orderKey(link), link]));
+      for (const link of current) additions.delete(orderKey(link));
+      return [...current, ...Array.from(additions.values(), (link) => ({ ...link, allocation: '' }))];
+    });
   }
 
   function setAllocation(key: string, allocation: string) {
@@ -266,10 +280,12 @@ function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset
       {proposedAllocation && <div>
         <Button variant="sec" onClick={() => setAllocation(orderKey(links[0]), amount)}>Asignar el total a esta OC</Button>
       </div>}
+      {supplierId && !mismatched && !!orderReferences?.length && !discardedSuggestions &&
+        <OrderSuggestions references={orderReferences} supplierId={supplierId} links={links} onAdd={addLinks}
+          onDiscard={() => setDiscardedSuggestions(true)} />}
       {supplierId && !mismatched && <OrderPicker key={supplierId} supplierId={supplierId} links={links}
         direct={!!prefill} initialOrderType={initialOrderType} onRemove={prefill ? removeLink : undefined}
-        onPick={(link) => setLinks((current) => current.some((item) => orderKey(item) === orderKey(link)) ? current :
-          [...current, { ...link, allocation: '' }])} />}
+        onPick={(link) => addLinks([link])} />}
       {formError && <p className="alert" role="alert">{formError}</p>}
       <ErrorBox error={mutation.error} />
       {mutation.error?.code === 'INVOICE_MATCH' && onReview &&
@@ -288,10 +304,126 @@ function InvoiceEditor({ order, invoice, prefill, initialOrderType, numberPreset
   );
 }
 
+type OrderChoiceLink = Omit<OrderLink, 'allocatedAmount'>;
+type OrderRow = Schemas['OrderDetail'] | Schemas['HistoricalOrderListItem'];
+const orderPaths = { OPERATIONAL: '/purchase-orders', HISTORICAL: '/historical-purchase-orders' } as const;
+
+function compatibleOrder(row: OrderRow, supplierId: string, orderType: OrderLink['orderType'], number?: number) {
+  const historical = orderType === 'HISTORICAL';
+  return ('recordedAt' in row) === historical && (number === undefined || row.number === number) &&
+    (row.supplierId === supplierId || (historical && number !== undefined && row.supplierId === null));
+}
+
+function orderChoice(row: OrderRow, orderType: OrderLink['orderType']): OrderChoiceLink {
+  return { orderType, orderId: row.id, orderNumber: row.number, workId: row.workId,
+    workName: 'recordedAt' in row ? row.workName || null : row.work?.name ?? null };
+}
+
+type SuggestionLookup = {
+  number: number;
+  matches: { row: OrderRow; orderType: OrderLink['orderType'] }[];
+  failed: boolean;
+};
+
+function OrderSuggestions({ references, supplierId, links, onAdd, onDiscard }: {
+  references: InvoiceOrderReference[];
+  supplierId: string;
+  links: DraftLink[];
+  onAdd: (links: OrderChoiceLink[]) => void;
+  onDiscard: () => void;
+}) {
+  const [results, setResults] = useState<SuggestionLookup[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function lookup() {
+      // Each catalog has unique order numbers. Query both so a collision can be reviewed explicitly.
+      for (const { number } of references) {
+        const types = ['OPERATIONAL', 'HISTORICAL'] as const;
+        const responses = await Promise.allSettled(types.map((type) =>
+          api.get<Page<OrderRow>>(orderPaths[type], { number, pageSize: 1 }, signal)));
+        if (signal.aborted) return;
+        const matches = responses.flatMap((response, index) => response.status === 'fulfilled'
+          ? response.value.data.filter((row) => row.number === number).map((row) => ({ row, orderType: types[index] }))
+          : []);
+        setResults((current) => [...current, { number, matches, failed: responses.some(({ status }) => status === 'rejected') }]);
+      }
+    }
+    setResults([]);
+    void lookup();
+    return () => controller.abort();
+  }, [references]);
+
+  return <section className="stack" aria-label="Sugerencias de vinculación de OC">
+    <h3>Sugerencias de vinculación de OC</h3>
+    {results.length < references.length && <p role="status">Buscando las OC encontradas…</p>}
+    <VerifiedOrders key={supplierId} supplierId={supplierId} results={results} links={links} onAdd={onAdd} />
+    <div><Button variant="ghost" onClick={onDiscard}>Descartar sugerencias</Button></div>
+  </section>;
+}
+
+function VerifiedOrders({ supplierId, results, links, onAdd }: {
+  supplierId: string;
+  results: SuggestionLookup[];
+  links: DraftLink[];
+  onAdd: (links: OrderChoiceLink[]) => void;
+}) {
+  const [checked, setChecked] = useState<string[]>([]);
+  const linked = new Set(links.map(orderKey));
+  const verified = results.map(({ matches, ...result }) => ({
+    ...result, found: matches.length > 0,
+    choices: matches.filter(({ row, orderType }) => compatibleOrder(row, supplierId, orderType, result.number))
+      .map(({ row, orderType }) => ({ row, link: orderChoice(row, orderType) })),
+  }));
+  const selected = verified.flatMap(({ choices }) => choices.map(({ link }) => link))
+    .filter((link) => checked.includes(orderKey(link)) && !linked.has(orderKey(link)));
+
+  function add(orders: OrderChoiceLink[]) {
+    onAdd(orders);
+    setChecked((current) => current.filter((key) => !orders.some((link) => orderKey(link) === key)));
+  }
+
+  return <>
+    {verified.map(({ number, found, choices, failed }) => <div key={number} className="stack">
+      {failed && <p>No se pudo verificar la búsqueda completa de OC-{number}. Podés buscarla manualmente.</p>}
+      {!failed && !choices.length && <p>{found
+        ? `OC-${number} corresponde a otro proveedor.`
+        : `No se encontró la OC-${number}. Podés buscarla manualmente.`}</p>}
+      {choices.length > 1 && <p>Hay dos órdenes con el número {number}. Elegí la OC que corresponda.</p>}
+      {choices.map(({ row, link }) => {
+        const key = orderKey(link);
+        const added = linked.has(key);
+        const label = orderLabel(link);
+        const archived = 'recordedAt' in row;
+        return <Card key={key}>
+          <div className="stack" style={{ overflowWrap: 'anywhere' }}>
+            <strong>{label}</strong>
+            <DefList items={[
+              ['Obra', link.workName ?? (archived ? 'No informada' : 'Compra general')],
+              ...(archived ? [['Proveedor original', row.supplierName || 'No informado']] as [string, string][] : []),
+            ]} />
+            {row.supplierId === null && <p className="small">Proveedor sin vincular. Verificá que corresponda antes de agregar la OC.</p>}
+            {added ? <p>Agregada a la selección</p> : <div className="row" style={{ flexWrap: 'wrap' }}>
+              <label>
+                <input type="checkbox" checked={checked.includes(key)} onChange={(event) => {
+                  const enabled = event.target.checked;
+                  setChecked((current) => enabled ? [...current, key] : current.filter((item) => item !== key));
+                }} /> Seleccionar {label}
+              </label>
+              <Button variant="sec" onClick={() => add([link])}>Agregar {label}</Button>
+            </div>}
+          </div>
+        </Card>;
+      })}
+    </div>)}
+    {selected.length > 0 && <div><Button variant="sec" onClick={() => add(selected)}>Agregar OC seleccionadas ({selected.length})</Button></div>}
+  </>;
+}
+
 type OrderChoices = {
   supplierId: string;
   links: DraftLink[];
-  onPick: (link: Omit<OrderLink, 'allocatedAmount'>) => void;
+  onPick: (link: OrderChoiceLink) => void;
   onRemove?: (key: string) => void;
 };
 
@@ -331,19 +463,17 @@ function OrderChoicePage({ supplierId, orderType, number, page, setPage, links, 
 }) {
   const historical = orderType === 'HISTORICAL';
   const includeUnmatchedSupplier = historical && number !== undefined;
-  const list = useApi<Page<Schemas['OrderDetail'] | Schemas['HistoricalOrderListItem']>>(
-    historical ? '/historical-purchase-orders' : '/purchase-orders',
+  const list = useApi<Page<OrderRow>>(
+    orderPaths[orderType],
     { supplierId, number, includeUnmatchedSupplier: includeUnmatchedSupplier || undefined, page, pageSize: 10 });
   if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
   if (list.loading || !list.data) return <Loading />;
-  const rows = list.data.data.filter((row) => ('recordedAt' in row) === historical &&
-    (row.supplierId === supplierId || (includeUnmatchedSupplier && row.supplierId === null && row.number === number)));
+  const rows = list.data.data.filter((row) => compatibleOrder(row, supplierId, orderType, number));
   return <>
     {!rows.length && <Empty title="Sin órdenes compatibles" />}
     {rows.map((row) => {
       const archived = 'recordedAt' in row;
-      const link = { orderType, orderId: row.id, orderNumber: row.number, workId: row.workId,
-        workName: archived ? row.workName || null : row.work?.name ?? null };
+      const link = orderChoice(row, orderType);
       const selected = links.some((item) => orderKey(item) === orderKey(link));
       return <Card key={row.id}>
         <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between', overflowWrap: 'anywhere' }}>

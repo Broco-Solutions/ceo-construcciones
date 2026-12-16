@@ -109,6 +109,8 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 - [x] **12C.1 — Simplificación de la carga y vinculación desde PDF.** Codex · 15/12/2026 · Validación técnica en `main` local. Carga múltiple por arrastre o selector nativo, listado directo de OC del proveedor y avance después de confirmar cada factura. La prueba operativa con facturas reales de Alejo sigue pendiente en 12C. [Pruebas y capturas](ESTADO-PROYECTO.md#15122026--id-12c1--carga-pdf-y-vinculación-de-facturas).
 
+**Avance de 12C al 16/12/2026 · Codex.** La revisión local detecta OC en el nombre y el texto del PDF. Las sugerencias verificadas permiten elegir órdenes operativas e históricas individualmente o en conjunto. La confirmación conserva el total en una sola factura y deja las asignaciones vacías hasta que se informen. 12C sigue abierto para la aceptación operativa con Alejo, incluidas las facturas reales consolidadas y las que traen un QR legado. [Evidencia y límites](ESTADO-PROYECTO.md#16122026--id-12c--sugerencias-de-oc-en-facturas-pdf).
+
 **Cierre:** Alejo puede hacer su tarea semanal de facturas desde la plataforma, consultar el histórico y evitar duplicaciones. La lectura QR es prioridad alta antes del corte; cualquier diferimiento requiere acuerdo operativo. No automatizar reparto de importes consolidados sin ejemplos y criterio validado.
 
 ### Fase 3 — Usabilidad móvil y seguridad

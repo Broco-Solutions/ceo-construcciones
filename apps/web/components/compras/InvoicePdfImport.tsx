@@ -26,6 +26,7 @@ type Item = {
   processing?: boolean;
   message?: string;
   reviews: Review[];
+  orderReferences?: InvoicePdfResult['orderReferences'];
   saved?: Invoice;
 };
 
@@ -142,7 +143,7 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
             ] });
           }
         }
-        update(item.id, { reviews, message: result.message, processing: false });
+        update(item.id, { reviews, orderReferences: result.orderReferences, message: result.message, processing: false });
       }
     } catch (failure) {
       if (!signal.aborted) {
@@ -249,6 +250,14 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
         </div>
         {current && <div className="stack">
           <h3 ref={reviewHeading} tabIndex={-1} style={{ overflowWrap: 'anywhere' }}>Revisión de {current.name}</h3>
+          {!!current.orderReferences?.length && <section aria-label="OC encontradas en el PDF">
+            <h4>OC encontradas en el PDF</h4>
+            <ul>
+              {current.orderReferences.map(({ number, sources }) => <li key={number}>
+                OC-{number} · {sources.map((source) => source === 'filename' ? 'Nombre del archivo' : 'Texto del PDF').join(' y ')}
+              </li>)}
+            </ul>
+          </section>}
           {current.reviews.length > 1 && <SelectField label="Comprobante para revisar" value={choice} placeholder="Elegí un comprobante"
             options={current.reviews.map(({ qr }, index) => ({ value: String(index),
               label: [qr.data.number ?? `Comprobante ${index + 1}`, qr.data.issuerTaxId, qr.data.documentType].filter(Boolean).join(' · ') }))}
@@ -259,6 +268,7 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
             onClick={() => setManualTypeConfirmed(true)}>Revisar manualmente el tipo de comprobante</Button>}
           {choice && (!review?.qr.manualType || manualTypeConfirmed) ? (
             <InvoiceForm key={`${current.id}:${choice}`} prefill={review?.prefill ?? {}} candidates={candidates(review)}
+              orderReferences={current.orderReferences}
               order={review ? review.order : order} initialOrderType={order?.orderType}
               onCancel={() => openReview()} onSaved={(invoice) => finishReview(current, invoice)} />
           ) : <Button variant="ghost" onClick={() => openReview()}>Cancelar revisión</Button>}

@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 16/12/2026 · ID 12C · Sugerencias de OC en facturas PDF
+
+Codex incorporó en `main` local sobre `24f12a76a52066721e93aefa2771d74e866aa157` la detección de referencias explícitas en el nombre y la capa de texto del PDF. La revisión agrupa cada número y muestra sus orígenes. Se inspeccionan hasta 20 páginas y se muestran hasta 20 referencias distintas por archivo, con aviso al superar esos límites. Un QR legado conserva la alternativa manual.
+
+Con un proveedor elegido, la revisión consulta ambos catálogos por número exacto y ofrece las coincidencias compatibles. Si una OC histórica carece de proveedor vinculado, se muestra el proveedor original para verificar antes de agregarla. Las coincidencias operativas e históricas con el mismo número conservan su identidad. El usuario elige las OC de a una o en conjunto, puede descartar las sugerencias y confirma el registro por separado. Cada OC agregada comienza con asignación vacía y se guarda con `allocatedAmount: null` si el usuario la deja así.
+
+**Verificación local.** Pasaron los typechecks y builds de Web y API, las 112 pruebas unitarias de Web y los 6 casos de `invoice-pdf-import.spec.ts` contra PostgreSQL 18.7 aislado, con healthcheck HTTP 200. Playwright comprobó la ausencia de desbordamiento a 360 y 390 px, la continuidad del flujo con QR válido y copias, la cancelación sin escrituras y el registro de una factura de tres páginas mediante un único POST con dos vínculos y asignaciones nulas. Logs privados en `~/.local/state/ceo-construcciones-codex/mission12c-oc.jqG9epdD/`.
+
+La aceptación operativa de Alejo sigue pendiente con los PDF reales autorizados, incluidas las facturas consolidadas y los archivos con QR legado. Las pruebas usan datos sintéticos y el cambio queda en `main` local, sin commit ni despliegue. [Seguimiento de 12C](PLAN-PUESTA-EN-MARCHA-CEO.md#id-12--registro-y-vinculación-de-facturas).
+
 ## 16/12/2026 · ID 15 · Validación integral de Compras móvil
 
 Codex completó 15.1 en `main` local sobre `6e38a86cd4e308f5cee6da8999b3b80c41579359`. A 360 y 390 px se crearon y emitieron una OC general para galpón y otra desde un pedido de obra. Se verificaron la selección de proveedor, destino y presentación Bolsa 50 kg, y la carga de 125,5 kg con precio pendiente. Las acciones principales se usaron por toque y las pantallas verificadas quedaron dentro del ancho disponible. Se revisaron los cuatro PDF emitidos y se compararon sus bytes con el archivo recibido por el menú nativo simulado. Una segunda sesión de Compras buscó por número, proveedor y obra y registró una factura desde el detalle de la OC de obra.

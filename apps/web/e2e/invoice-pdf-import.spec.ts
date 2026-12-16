@@ -14,6 +14,33 @@ const row = (page: Page, name: string) => page.locator('section.card')
   .filter({ has: page.getByRole('button', { name: `Revisar ${name}.pdf`, exact: true }) }).last();
 const review = (page: Page, name: string) => page.getByRole('button', { name: `Revisar ${name}.pdf`, exact: true }).click();
 
+function textPdf(name: string, pages: string[][]) {
+  // A minimal PDF with its own text layer, built from ASCII test data.
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (const lines of pages) {
+    const content = lines.map((line, index) =>
+      `BT /F1 12 Tf 40 ${750 - index * 24} Td (${line.replace(/[\\()]/g, '\\$&')}) Tj ET\n`).join('');
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,
+    );
+  }
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = Buffer.byteLength(pdf);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return String(offset).padStart(10, '0') + ' 00000 n \n';
+  });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n` +
+    `<< /Root 1 0 R /Size ${objects.length + 1} >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { name, mimeType: 'application/pdf', buffer: Buffer.from(pdf) };
+}
+
 async function capture(page: Page, info: TestInfo, name: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   const path = info.outputPath(`${name}.png`);
@@ -358,6 +385,128 @@ test('elige una coincidencia histórica sin proveedor, y vincula la OC sin cambi
     expect(result.total).toBe(1);
     expect(result.data[0]).toMatchObject({ id: saved.id, amount: '19.25', currency: 'USD', paymentStatus: 'PAID',
       supplierId: supplier.id, links: [{ orderId: order.id, allocatedAmount: null }] });
+  } finally {
+    await db.$disconnect();
+    await api.dispose();
+  }
+});
+
+test('390 px: revisa la OC del nombre sin QR fiscal, cambia de proveedor y cancela sin escrituras', async ({ page }, info) => {
+  const { order, supplier } = await setup();
+  const db = testDatabase();
+  try {
+    await db.purchaseOrder.update({ where: { id: order.id }, data: { number: 1641 } });
+  } finally {
+    await db.$disconnect();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'COMPRAS');
+  await page.goto('/administracion');
+  const writes: string[] = [];
+  const exactQueries: URL[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(request.url());
+    const url = new URL(request.url());
+    if (/\/(historical-)?purchase-orders$/.test(url.pathname) && url.searchParams.get('pageSize') === '1') exactQueries.push(url);
+  });
+  await page.getByRole('button', { name: 'Cargar PDF', exact: true }).click();
+  const name = 'Factura 00004-00016410 - OC 1641';
+  await chooser(page).setInputFiles(textPdf(`${name}.pdf`, [['Factura 00004-00016410', 'Remito 1642', 'Total: 1643.00']]));
+  await review(page, name);
+  const references = page.getByRole('region', { name: 'OC encontradas en el PDF' });
+  await expect(references.getByRole('listitem')).toHaveText(['OC-1641 · Nombre del archivo']);
+  await expect(page.getByLabel('Número de factura', { exact: true })).toHaveValue('');
+  await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+  expect(exactQueries).toEqual([]);
+
+  const supplierField = page.getByLabel('Proveedor de la factura');
+  await supplierField.fill(supplier.name);
+  await page.getByRole('option').filter({ hasText: supplier.name }).click();
+  const suggestions = page.getByRole('region', { name: 'Sugerencias de vinculación de OC' });
+  await suggestions.getByRole('button', { name: 'Agregar OC-1641 · Operativa', exact: true }).click();
+  await expect(page.getByLabel('Asignado a OC-1641 · Operativa')).toHaveValue('');
+  await capture(page, info, '390-sugerencia-desde-nombre');
+  await supplierField.fill('Corralón Demo Sur');
+  await page.getByRole('option').filter({ hasText: 'Corralón Demo Sur' }).click();
+  await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+  await expect(suggestions).toContainText('OC-1641 corresponde a otro proveedor');
+  await expect(suggestions.getByRole('button', { name: /Agregar OC/ })).toHaveCount(0);
+  await expect(page.getByLabel('Asignado a OC-1641 · Operativa')).toHaveCount(0);
+  await suggestions.getByRole('button', { name: 'Descartar sugerencias' }).click();
+  await expect(suggestions).toHaveCount(0);
+  await expect(page.getByLabel('Número de OC para vincular')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page.getByText('Facturas procesadas: 0 de 1', { exact: true })).toBeVisible();
+  expect(exactQueries.map((url) => url.searchParams.get('number'))).toEqual(['1641', '1641']);
+  expect(writes).toEqual([]);
+});
+
+test('360 px: confirma una sola factura de tres páginas con sugerencias seleccionadas y asignaciones nulas', async ({ page }, info) => {
+  const { order, orders: [, second], supplier } = await setup(1);
+  const db = testDatabase();
+  const api = await apiAs('COMPRAS');
+  try {
+    const archive = await db.historicalPurchaseOrder.findUniqueOrThrow({ where: { number: 7322 } });
+    const historical = await db.historicalPurchaseOrder.create({ data: {
+      sourceId: `e2e-invoice-pdf-collision-${order.number}`, number: order.number, supplierName: 'Proveedor original sintético',
+      workName: 'Obra histórica sintética', supplierId: null, recordedAt: archive.recordedAt,
+      sourceData: archive.sourceData as object, importedById: archive.importedById,
+    } });
+    const missingNumber = 2147483600;
+    const invoiceNumber = '00008-00064531';
+    await page.setViewportSize({ width: 360, height: 800 });
+    await login(page, 'COMPRAS');
+    await page.goto('/administracion');
+    const writes: { url: string; body: unknown }[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') writes.push({ url: request.url(), body: request.postDataJSON() });
+    });
+    await page.getByRole('button', { name: 'Cargar PDF', exact: true }).click();
+    await chooser(page).setInputFiles(textPdf('Consolidada.pdf', [
+      [`Factura ${invoiceNumber}`, `No OC: ${order.number}`, 'OC:', '12345678'],
+      [`Orden de Compra: ${second.number}`, `OC: ${order.number}`, `N ORDEN ${missingNumber}`],
+      [`///ORDEN ${second.number}`, `OC-${order.number}`, 'CAE: 12345678912345'],
+    ]));
+    await review(page, 'Consolidada');
+    const references = page.getByRole('region', { name: 'OC encontradas en el PDF' });
+    await expect(references.getByRole('listitem')).toHaveText(
+      [order.number, second.number, missingNumber].map((number) => `OC-${number} · Texto del PDF`));
+    await page.getByLabel('Proveedor de la factura').fill(supplier.name);
+    await page.getByRole('option').filter({ hasText: supplier.name }).click();
+    const suggestions = page.getByRole('region', { name: 'Sugerencias de vinculación de OC' });
+    await expect(suggestions).toContainText(`No se encontró la OC-${missingNumber}`);
+    await expect(suggestions).toContainText(`Hay dos órdenes con el número ${order.number}`);
+    await expect(suggestions).toContainText('Proveedor original sintético');
+    await expect(suggestions).toContainText('Obra histórica sintética');
+    await expect(suggestions).toContainText(order.work!.name);
+    await expect(suggestions).toContainText('Proveedor sin vincular');
+    await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+    await suggestions.getByRole('checkbox', { name: `Seleccionar OC-${order.number} · Histórica`, exact: true }).check();
+    await suggestions.getByRole('checkbox', { name: `Seleccionar OC-${second.number} · Operativa`, exact: true }).check();
+    await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+    await suggestions.getByRole('button', { name: 'Agregar OC seleccionadas (2)', exact: true }).click();
+    await expect(page.getByText('OC seleccionadas: 2', { exact: true })).toBeVisible();
+    await expect(page.getByLabel(`Asignado a OC-${order.number} · Operativa`)).toHaveCount(0);
+    await expect(page.getByLabel(`Asignado a OC-${order.number} · Histórica`)).toHaveValue('');
+    await expect(page.getByLabel(`Asignado a OC-${second.number} · Operativa`)).toHaveValue('');
+    await page.getByLabel('Número de factura', { exact: true }).fill(invoiceNumber);
+    await page.getByLabel('Importe total', { exact: true }).fill('1500,25');
+    await page.getByLabel('Moneda de factura').fill('ARS');
+    await capture(page, info, '360-sugerencias-consolidadas');
+    expect(writes).toEqual([]);
+    const associations = [
+      { orderType: 'HISTORICAL', orderId: historical.id, allocatedAmount: null },
+      { orderType: 'OPERATIONAL', orderId: second.id, allocatedAmount: null },
+    ];
+    await page.getByRole('button', { name: 'Registrar factura', exact: true }).click();
+    await expect(page.getByText('Facturas procesadas: 1 de 1', { exact: true })).toBeVisible();
+    expect(writes).toEqual([{ url: expect.stringMatching(/\/purchase-invoices$/),
+      body: expect.objectContaining({ number: invoiceNumber, amount: '1500.25', links: associations }) }]);
+    const saved = await api.list<Schemas['PurchaseInvoiceListItem']>(`/purchase-invoices?number=${invoiceNumber}`);
+    expect(saved.total).toBe(1);
+    expect(saved.data[0]).toMatchObject({ amount: '1500.25', links: expect.arrayContaining(
+      associations.map((association) => expect.objectContaining(association))) });
+    expect(saved.data[0].links).toHaveLength(2);
   } finally {
     await db.$disconnect();
     await api.dispose();
