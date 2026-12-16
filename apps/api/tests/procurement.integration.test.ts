@@ -6,9 +6,13 @@ import { dispatch } from "../src/router";
 import { pdfText, pdfEvidence } from "./helpers/pdf-fixture";
 
 const tag = randomUUID();
-const origin = process.env.APP_ORIGIN ?? "http://localhost:3001";
+const httpOrigin = process.env.PROCUREMENT_HTTP_ORIGIN;
+const origin = httpOrigin ?? process.env.APP_ORIGIN ?? "http://localhost:3001";
 let admin = "",
   buyer = "",
+  secondBuyer = "",
+  buyerId = "",
+  secondBuyerId = "",
   chief = "",
   chiefId = "",
   work = "",
@@ -32,19 +36,17 @@ async function call(
   token = admin,
   key?: string,
 ) {
-  return dispatch(
-    new Request(`${origin}/api/v1/${path}`, {
-      method,
-      headers: {
-        origin,
-        cookie: `ceo_session=${token}`,
-        "content-type": "application/json",
-        ...(key ? { "idempotency-key": key } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-    path.split("?")[0].split("/"),
-  );
+  const request = new Request(`${origin}/api/v1/${path}`, {
+    method,
+    headers: {
+      origin,
+      cookie: `ceo_session=${token}`,
+      "content-type": "application/json",
+      ...(key ? { "idempotency-key": key } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return httpOrigin ? fetch(request) : dispatch(request, path.split("?")[0].split("/"));
 }
 async function success(response: Response) {
   const json = await response.json();
@@ -61,12 +63,19 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
         !target.pathname.includes("test")
       )
         throw new Error("Solo PostgreSQL local aislado test");
+      if (httpOrigin && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(httpOrigin))
+        throw new Error("El origen HTTP de Compras debe ser local");
       const passwordHash = await hashPassword(`Test-password-${tag}`);
-      for (const role of ["GERENCIA", "JEFE_OBRA", "COMPRAS"] as const) {
+      for (const [role, name] of [
+        ["GERENCIA", "Actor GERENCIA"],
+        ["JEFE_OBRA", "Actor JEFE_OBRA"],
+        ["COMPRAS", "Actor COMPRAS"],
+        ["COMPRAS", "Actor COMPRAS 2"],
+      ] as const) {
         const user = await db.user.create({
           data: {
-            email: `${role}-${tag}@example.test`,
-            name: `Actor ${role}`,
+            email: `${name.replaceAll(" ", "-")}-${tag}@example.test`,
+            name,
             role,
             passwordHash,
           },
@@ -81,8 +90,13 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
           },
         });
         if (role === "GERENCIA") admin = token;
-        else if (role === "COMPRAS") buyer = token;
-        else {
+        else if (name === "Actor COMPRAS") {
+          buyer = token;
+          buyerId = user.id;
+        } else if (role === "COMPRAS") {
+          secondBuyer = token;
+          secondBuyerId = user.id;
+        } else {
           chief = token;
           chiefId = user.id;
         }
@@ -818,6 +832,79 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1")(
       }, chief, randomUUID()));
       expect((await success(await call(`${path}/${unknown.id}`))).data)
         .toMatchObject({ status: "RECEIVED", totalAmount: null });
+    });
+
+    it("ID 15: dos compradores crean y emiten simultáneamente, y el segundo registra la factura del primero", async () => {
+      const warehouse = await db.location.create({
+        data: { code: `proc-gal-${tag}`, name: "Galpón de compras", kind: "WAREHOUSE" },
+      });
+      const path = "purchase-orders";
+      const common = {
+        supplierId: supplier, currency: "ARS", taxBasis: "EXCLUDED",
+        lines: [{ materialId: material, quantity: "5", baseQuantity: "1" }],
+      };
+      const general = { ...common, destinationId: warehouse.id };
+      const forWork = { ...common, destinationId: location, workId: work };
+      const firstKey = randomUUID();
+      const secondKey = randomUUID();
+      const [first, second] = await Promise.all([
+        call(path, "POST", general, buyer, firstKey),
+        call(path, "POST", forWork, secondBuyer, secondKey),
+      ].map(async (response) => {
+        const result = await response;
+        const { data } = await success(result);
+        expect(result.status).toBe(201);
+        return data;
+      }));
+      expect(first).toMatchObject({ status: "DRAFT", workId: null, destinationId: warehouse.id });
+      expect(second).toMatchObject({ status: "DRAFT", workId: work, destinationId: location });
+      expect(first.id).not.toBe(second.id);
+      expect(first.number).not.toBe(second.number);
+
+      const actors = [
+        { order: first, token: buyer, id: buyerId, name: "Actor COMPRAS" },
+        { order: second, token: secondBuyer, id: secondBuyerId, name: "Actor COMPRAS 2" },
+      ];
+      await Promise.all(actors.map(async ({ order, token }) => {
+        const { data } = await success(await call(`${path}/${order.id}/status`, "POST", { status: "ISSUED" }, token));
+        expect(data).toMatchObject({ status: "ISSUED", number: order.number, amountWarning: "PRICE_PENDING" });
+      }));
+      const { data: retried } = await success(await call(path, "POST", general, buyer, firstKey));
+      expect(retried).toMatchObject({ id: first.id, number: first.number });
+      expect(await db.purchaseOrder.count({ where: { supplierId: supplier, destinationId: warehouse.id } })).toBe(1);
+
+      for (const { token } of actors) {
+        for (const { order } of actors) {
+          const { data } = await success(await call(`${path}?number=${order.number}`, "GET", undefined, token));
+          expect(data).toEqual([expect.objectContaining({ id: order.id, status: "ISSUED" })]);
+        }
+      }
+      const { data: invoice } = await success(await call("purchase-invoices", "POST", {
+        number: `ID15-${tag}`, supplierId: supplier, amount: "500", currency: "ARS",
+        links: [{ orderType: "OPERATIONAL", orderId: first.id, allocatedAmount: "500" }],
+      }, secondBuyer, randomUUID()));
+      expect(invoice).toMatchObject({
+        paymentStatus: null, createdByName: "Actor COMPRAS 2",
+        links: [{ orderId: first.id, orderNumber: first.number, allocatedAmount: "500" }],
+      });
+      const { data: invoices } = await success(await call(
+        `purchase-invoices?orderType=OPERATIONAL&orderId=${first.id}`, "GET", undefined, buyer,
+      ));
+      expect(invoices).toEqual([expect.objectContaining({ id: invoice.id })]);
+
+      for (const { order, id, name } of actors) {
+        const { data: history } = await success(await call(`${path}/${order.id}/history`, "GET", undefined, secondBuyer));
+        for (const action of ["CREATE", "STATUS"]) {
+          expect(history.filter((entry: { action: string }) => entry.action === action)).toEqual([
+            expect.objectContaining({ actorId: id, actorName: name, createdAt: expect.any(String) }),
+          ]);
+        }
+        if (order.id === first.id)
+          expect(history).toContainEqual(expect.objectContaining({
+            action: "INVOICE_LINK", actorId: secondBuyerId, actorName: "Actor COMPRAS 2",
+            after: { invoiceId: invoice.id },
+          }));
+      }
     });
 
     it("ID 04: exige precio en cotizaciones y conserva la correspondencia de la OC seleccionada", async () => {

@@ -130,8 +130,10 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 #### ID 15 — Compras móvil
 
-- [ ] **15.1 — Recorrido del comprador de Rosario.** Con el rol Compras existente, verificar creación y emisión de OC con proveedor, obra o compra general, materiales/presentaciones y cantidades, precio pendiente cuando corresponda y compartir PDF. Reducir pasos o campos innecesarios sólo con necesidad real; mantener restricciones efectivas en servidor. Alejo debe poder encontrar las OC y asociarles facturas. No crear roles nuevos ni duplicar el circuito.
+- [x] **15.1 — Recorrido del comprador de Rosario.** Con el rol Compras existente, verificar creación y emisión de OC con proveedor, obra o compra general, materiales/presentaciones y cantidades, precio pendiente cuando corresponda y compartir PDF. Reducir pasos o campos innecesarios sólo con necesidad real; mantener restricciones efectivas en servidor. Alejo debe poder encontrar las OC y asociarles facturas. No crear roles nuevos ni duplicar el circuito.
 - [ ] **15.2 — Validación con Alejo.** Probar dos compradores simultáneos, números sin superposición, OC visible en la cuenta autorizada, WhatsApp y registro de factura. Alejo capacita al comprador de Rosario en su Android. Confirmar alta de usuarios por correos válidos, no publicar credenciales en Git.
+
+**Avance al 16/12/2026 · Codex.** 15.1 validado en `main` local a 360 y 390 px, con menú nativo simulado y dos cuentas sintéticas de Compras. También se comprobó la concurrencia por HTTP con PostgreSQL aislado. 15.2 queda pendiente con Alejo y el comprador de Rosario, incluido el envío real por WhatsApp y la capacitación. [Evidencia técnica](ESTADO-PROYECTO.md#16122026--id-15--validación-integral-de-compras-móvil).
 
 **Cierre:** ambos compradores pueden trabajar sin rangos manuales de numeración, WhatsApp externo a la emisión ni transcripción posterior en Excel.
 
@@ -207,4 +209,4 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 | 11/12/2026 | 11C.2 | Importador y ensayo local con la fuente original verificados. | Codex y [evidencia agregada](ANALISIS-MIGRACION-FIREBASE-CEO.md). | Revisar el ensayo y excepciones antes de iniciar 12C. |
 | 11/12/2026 | 12C | Implementación local de carga PDF y lectura QR con muestras sintéticas. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr). | Validación con facturas reales autorizadas de CEO. |
 
-**La próxima misión es el ID 15**, validación integral de compras desde el celular. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.
+**La próxima misión es preparar el respaldo y la migración definitiva del histórico.** El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.

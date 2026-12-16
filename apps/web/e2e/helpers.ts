@@ -16,8 +16,8 @@ export function creds(role: RoleKey) {
   return { email, password };
 }
 
-export async function login(page: Page, role: RoleKey) {
-  const { email, password } = creds(role);
+export async function login(page: Page, account: RoleKey | ReturnType<typeof creds>) {
+  const { email, password } = typeof account === 'string' ? creds(account) : account;
   await page.goto('/login');
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByLabel('Contraseña').fill(password);

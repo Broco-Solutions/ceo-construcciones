@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 16/12/2026 · ID 15 · Validación integral de Compras móvil
+
+Codex completó 15.1 en `main` local sobre `6e38a86cd4e308f5cee6da8999b3b80c41579359`. A 360 y 390 px se crearon y emitieron una OC general para galpón y otra desde un pedido de obra. Se verificaron la selección de proveedor, destino y presentación Bolsa 50 kg, y la carga de 125,5 kg con precio pendiente. Las acciones principales se usaron por toque y las pantallas verificadas quedaron dentro del ancho disponible. Se revisaron los cuatro PDF emitidos y se compararon sus bytes con el archivo recibido por el menú nativo simulado. Una segunda sesión de Compras buscó por número, proveedor y obra y registró una factura desde el detalle de la OC de obra.
+
+Con la API compilada y PostgreSQL 18.7 aislado, `procurement.integration.test.ts` envió altas simultáneas por HTTP con dos actores y claves distintas. Las dos OC recibieron números únicos y se emitieron. El reintento devolvió la misma OC y quedó un solo registro. Ambas cuentas pudieron consultar las dos OC. La auditoría identificó a cada comprador en la creación y emisión y al segundo en la vinculación posterior de la factura de la primera OC.
+
+Pasaron los typechecks y builds de API y Web, 22 pruebas de integración API con una omisión configurada, 3 pruebas de runtime con healthcheck HTTP 200 y 106 unitarias de Web. Playwright verificó 31 casos distintos en `flows.spec.ts`, `order-pdf-share-mobile.spec.ts`, `purchase-invoices.spec.ts` e `invoice-pdf-import.spec.ts`. Esta última suite se repitió con una base nueva y pasó sus cuatro casos. No se reprodujeron defectos de aplicación que requirieran cambios. El diff agrega cobertura automatizada y seguimiento.
+
+Capturas, PDF sintéticos y logs privados en `~/.local/state/ceo-construcciones-codex/id15-20261216-091725/`. El archivo `evidencia-ID15.zip` reúne las capturas de ambos anchos, los PDF y sus páginas renderizadas. Cambios locales, sin commit, PR ni despliegue. 15.2 sigue pendiente con Alejo y el comprador de Rosario, incluido el envío real por WhatsApp y la capacitación. [Seguimiento de puesta en marcha](PLAN-PUESTA-EN-MARCHA-CEO.md#id-15--compras-móvil).
+
 ## 16/12/2026 · ID 14 · Sesiones de 12 horas
 
 Codex centralizó la duración en `main` local sobre `9256b943ba1affaca0331b49d8ad0fe1d318d44f`. La cookie de sesión dura 43.200 segundos y PostgreSQL conserva el vencimiento absoluto fijado al iniciar sesión. La API devuelve ese vencimiento como `sessionExpiresAt` en `/auth/login` y `/auth/me` y rechaza el token al llegar al límite. Se regeneraron OpenAPI y los tipos de Web. [OWASP sobre vencimiento absoluto de sesión](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#automatic-session-expiration).
