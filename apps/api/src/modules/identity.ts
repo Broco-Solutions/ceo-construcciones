@@ -6,11 +6,13 @@ import {
   Actor,
   assertOrigin,
   authenticate,
+  authenticateSession,
   cookieToken,
   hashPassword,
   requireRoles,
   sessionCookie,
   sessionHash,
+  SESSION_DURATION_SECONDS,
   verifyPassword,
 } from "../core/auth";
 import { audit } from "../core/audit";
@@ -69,7 +71,7 @@ async function login(request: Request): Promise<Response> {
           "Email o contraseña incorrectos.",
         );
       const token = randomBytes(32).toString("hex");
-      await transaction(async (tx) => {
+      const session = await transaction(async (tx) => {
         const current = await tx.user.findUniqueOrThrow({
           where: { id: user.id },
         });
@@ -79,17 +81,26 @@ async function login(request: Request): Promise<Response> {
             "INVALID_CREDENTIALS",
             "Email o contraseña incorrectos.",
           );
-        await tx.session.create({
+        const session = await tx.session.create({
           data: {
             tokenHash: sessionHash(token),
             userId: user.id,
-            expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000),
+            expiresAt: new Date(Date.now() + SESSION_DURATION_SECONDS * 1000),
           },
+          select: { expiresAt: true },
         });
         await audit(tx, user, "LOGIN", "User", user.id);
+        return session;
       });
       return Response.json(
-        { data: { id: user.id, name: user.name, role: user.role } },
+        {
+          data: {
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            sessionExpiresAt: session.expiresAt,
+          },
+        },
         {
           headers: {
             "Set-Cookie": sessionCookie(token),
@@ -190,15 +201,31 @@ export async function identity(
     request.method === "POST"
   )
     return login(request);
+  if (
+    resource === "auth" &&
+    id === "me" &&
+    segments.length === 2 &&
+    request.method === "GET"
+  ) {
+    const { user, expiresAt } = await authenticateSession(request);
+    return Response.json(
+      {
+        data: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          active: user.active,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+          sessionExpiresAt: expiresAt,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const actor = await authenticate(request);
   if (resource === "auth") {
-    if (id === "me" && segments.length === 2 && request.method === "GET")
-      return json(
-        await db.user.findUnique({
-          where: { id: actor.id },
-          select: userSelect,
-        }),
-      );
     if (id === "logout" && segments.length === 2 && request.method === "POST") {
       const token = cookieToken(request)!;
       await transaction(async (tx) => {

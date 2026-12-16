@@ -63,26 +63,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "role": {
-                          "$ref": "#/components/schemas/Role"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name",
-                        "role"
-                      ],
-                      "additionalProperties": false
+                      "$ref": "#/components/schemas/LoginSession"
                     }
                   },
                   "required": [
@@ -447,7 +428,7 @@
     "/auth/me": {
       "get": {
         "operationId": "get__auth_me",
-        "summary": "Usuario actual",
+        "summary": "Usuario y vencimiento de la sesión actual",
         "tags": [
           "auth"
         ],
@@ -469,7 +450,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/User"
+                      "$ref": "#/components/schemas/CurrentSession"
                     }
                   },
                   "required": [
@@ -51594,6 +51575,78 @@
           }
         },
         "required": [],
+        "additionalProperties": false
+      },
+      "LoginSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "sessionExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Vencimiento absoluto de esta sesión desde el inicio de sesión."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "sessionExpiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "CurrentSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Vencimiento absoluto de esta sesión desde el inicio de sesión."
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "active",
+          "createdAt",
+          "updatedAt",
+          "sessionExpiresAt"
+        ],
         "additionalProperties": false
       },
       "BaseTemplateInfo": {

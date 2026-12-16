@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Role } from "@prisma/client";
 import {
   assertOrigin,
@@ -60,6 +60,17 @@ describe("seguridad de credenciales y cookies", () => {
         }),
       ),
     ).toBeUndefined();
+  });
+  it("sets a maximum of 12 hours and keeps Secure and logout attributes", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect(sessionCookie("a".repeat(64))).toMatch(
+        /; HttpOnly; SameSite=Lax; Path=\/; Max-Age=43200; Secure$/,
+      );
+      expect(sessionCookie("", 0)).toMatch(/; Max-Age=0; Secure$/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it("requires exact Origin on mutations without trusting host forwarding", () => {
     const origin = process.env.APP_ORIGIN ?? "http://localhost";

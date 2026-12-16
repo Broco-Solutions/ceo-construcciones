@@ -124,9 +124,9 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 
 #### ID 14 — Sesiones de 12 horas
 
-- [ ] **14.1 — Implementar y verificar duración de sesión.** Revisar autenticación/cookies vigentes; establecer 12 horas como duración máxima desde login (interpretación recomendada, validar si hay divergencia). Aplicar expiración efectiva también en servidor, impedir que renovar actividad extienda indefinidamente la sesión, manejar acceso expirado y reautenticación sin exponer información ni perder datos ya guardados. Probar escritorio y móvil/PWA, expiración, logout y permisos. No incorporar Face ID ni cambios de arquitectura no solicitados.
+- [x] **14.1 — Implementar y verificar duración de sesión.** Codex · 16/12/2026 · Validación técnica en `main` local. Las sesiones vencen a las 12 horas desde el login. La actividad y las recargas conservan el mismo vencimiento. Se verificaron API, expiración visual, reapertura simulada, reingreso, datos guardados, logout y permisos en escritorio y móvil emulado. [Evidencia técnica](ESTADO-PROYECTO.md#16122026--id-14--sesiones-de-12-horas).
 
-**Cierre:** el usuario debe autenticarse nuevamente al vencer el plazo; verificar el comportamiento en pruebas controladas y con CEO.
+**Cierre operativo.** Queda pendiente validar el vencimiento y el reingreso en dispositivos de CEO.
 
 #### ID 15 — Compras móvil
 
@@ -207,4 +207,4 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 | 11/12/2026 | 11C.2 | Importador y ensayo local con la fuente original verificados. | Codex y [evidencia agregada](ANALISIS-MIGRACION-FIREBASE-CEO.md). | Revisar el ensayo y excepciones antes de iniciar 12C. |
 | 11/12/2026 | 12C | Implementación local de carga PDF y lectura QR con muestras sintéticas. | Codex y [evidencia técnica](ESTADO-PROYECTO.md#11122026--id-12c--carga-de-facturas-pdf-y-lectura-qr). | Validación con facturas reales autorizadas de CEO. |
 
-**Próxima misión:** ID 14, sesiones de 12 horas. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.
+**La próxima misión es el ID 15**, validación integral de compras desde el celular. El corte conserva sus requisitos de conciliación, respaldo verificable y autorización.

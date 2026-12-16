@@ -18,6 +18,7 @@ test('login emite ceo_session y ceo_login_client por separado, sesión persiste 
     .filter((h) => h.name.toLowerCase() === 'set-cookie')
     .map((h) => h.value);
   expect(setCookies.some((c) => c.startsWith('ceo_session='))).toBe(true);
+  expect(setCookies.find((c) => c.startsWith('ceo_session='))).toContain('Max-Age=43200');
   expect(setCookies.some((c) => c.startsWith('ceo_login_client='))).toBe(true);
   const cookies = await context.cookies();
   expect(cookies.find((c) => c.name === 'ceo_session')?.httpOnly).toBe(true);
@@ -50,6 +51,7 @@ test('login emite ceo_session y ceo_login_client por separado, sesión persiste 
   await page.waitForURL(/\/login/);
   const me = await page.request.get('/api/v1/auth/me');
   expect(me.status()).toBe(401);
+  await expect(page.getByText('Tu sesión venció. Ingresá nuevamente', { exact: true })).toHaveCount(0);
 });
 
 test('credenciales inválidas muestran error y conservan la cookie de cliente', async ({
@@ -234,6 +236,105 @@ const routeTitles: Record<string, string> = {
 };
 
 for (const mobile of [false, true]) {
+  test.describe(mobile ? 'vencimiento móvil' : 'vencimiento escritorio', () => {
+    test.use({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+
+    for (const trigger of ['temporizador', 'visibilitychange', 'focus', 'pageshow', 'reapertura']) {
+      test(`vencimiento por ${trigger} y nuevo ingreso`, async ({ page, context }) => {
+        await page.clock.install();
+        await login(page, 'COMPRAS');
+        const me = () => page.request.get('/api/v1/auth/me');
+        const original = (await (await me()).json()).data;
+        const deadline = Date.parse(original.sessionExpiresAt);
+        const openWorks = async () => {
+          await page.goto('/obras');
+          await expect(page.getByRole('heading', { level: 1, name: 'Obras' })).toBeVisible();
+        };
+        const works = (await (await page.request.get('/api/v1/works')).json()).data;
+        expect(works.length).toBeGreaterThan(0);
+        await page.clock.setSystemTime(deadline - 60_000);
+        await openWorks();
+        await page.reload();
+        await expect(page.getByRole('heading', { level: 1, name: 'Obras' })).toBeVisible();
+        expect((await (await me()).json()).data.sessionExpiresAt).toBe(original.sessionExpiresAt);
+
+        if (trigger === 'temporizador') {
+          const remaining = deadline - await page.evaluate(() => Date.now());
+          await page.clock.fastForward(remaining + 1);
+        } else if (trigger === 'reapertura') {
+          // Simula un documento nuevo de la PWA con la cookie ya caducada.
+          await page.goto('about:blank');
+          await context.clearCookies({ name: 'ceo_session' });
+          await page.clock.setSystemTime(deadline + 1);
+          await page.goto('/obras');
+        } else {
+          if (trigger === 'visibilitychange') {
+            await page.evaluate(() => {
+              Object.defineProperty(document, 'visibilityState', {
+                configurable: true, value: 'hidden',
+              });
+              document.dispatchEvent(new Event('visibilitychange'));
+            });
+          }
+          // Cambia la hora de pared sin ejecutar el temporizador pendiente.
+          await page.clock.setSystemTime(deadline + 1);
+          await expect(page.getByRole('heading', { level: 1, name: 'Obras' })).toBeVisible();
+          await page.evaluate((event) => {
+            if (event === 'visibilitychange') {
+              Object.defineProperty(document, 'visibilityState', {
+                configurable: true, value: 'visible',
+              });
+              document.dispatchEvent(new Event(event));
+            } else {
+              window.dispatchEvent(new Event(event));
+            }
+          }, trigger);
+        }
+        await expect(page).toHaveURL(/\/login\?next=%2Fobras&expired=1/);
+        await expect(page.locator('form').getByRole('alert'))
+          .toHaveText('Tu sesión venció. Ingresá nuevamente');
+        await expect(page.getByRole('heading', { name: 'Obras', exact: true })).toHaveCount(0);
+
+        await page.clock.setSystemTime(Date.now());
+        const { email, password } = creds('COMPRAS');
+        await page.getByLabel('Correo electrónico').fill(email);
+        await page.getByLabel('Contraseña').fill(password);
+        await page.getByRole('button', { name: 'Ingresar' }).click();
+        await expect(page).toHaveURL('/obras');
+        await expect(page.getByRole('heading', { level: 1, name: 'Obras' })).toBeVisible();
+        const renewed = (await (await me()).json()).data;
+        expect(renewed.id).toBe(original.id);
+        expect(Date.parse(renewed.sessionExpiresAt)).toBeGreaterThan(deadline);
+        const saved = await page.request.get(`/api/v1/works/${works[0].id}`);
+        expect(saved.ok()).toBe(true);
+        expect((await saved.json()).data.id).toBe(works[0].id);
+      });
+    }
+
+    test('API anterior admite ingreso y recarga sin fecha de vencimiento', async ({ page }) => {
+      await page.route(/\/api\/v1\/auth\/(login|me)$/, async (route) => {
+        const response = await route.fetch();
+        if (!response.ok()) {
+          await route.fulfill({ response });
+          return;
+        }
+        const payload = await response.json();
+        delete payload.data.sessionExpiresAt;
+        await route.fulfill({ response, json: payload });
+      });
+      await page.clock.install();
+      await login(page, 'COMPRAS');
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 1, name: /^Hola,/ })).toBeVisible();
+      await page.clock.fastForward(43_200_001);
+      await expect(page.getByRole('heading', { level: 1, name: /^Hola,/ })).toBeVisible();
+    });
+  });
+
   test.describe(mobile ? 'accesos y menú móvil' : 'accesos y menú escritorio', () => {
     test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
       isMobile: mobile, hasTouch: mobile });

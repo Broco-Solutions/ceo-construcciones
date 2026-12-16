@@ -1,5 +1,17 @@
 # Estado del proyecto — CEO Construcciones
 
+## 16/12/2026 · ID 14 · Sesiones de 12 horas
+
+Codex centralizó la duración en `main` local sobre `9256b943ba1affaca0331b49d8ad0fe1d318d44f`. La cookie de sesión dura 43.200 segundos y PostgreSQL conserva el vencimiento absoluto fijado al iniciar sesión. La API devuelve ese vencimiento como `sessionExpiresAt` en `/auth/login` y `/auth/me` y rechaza el token al llegar al límite. Se regeneraron OpenAPI y los tipos de Web. [OWASP sobre vencimiento absoluto de sesión](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#automatic-session-expiration).
+
+Web limpia la sesión visual y redirige al login con «Tu sesión venció. Ingresá nuevamente». Comprueba el plazo con la pantalla abierta, al recuperar el foco o la visibilidad y al restaurar el documento. Para mostrar el aviso en una reapertura con la cookie caducada, el navegador conserva únicamente la fecha de vencimiento y consulta la API. Durante la transición, las respuestas de la API anterior pueden omitir el campo y Web conserva el manejo del 401. [Eventos de visibilidad](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event) · [Evento pageshow](https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event).
+
+**Verificación local.** Typechecks y builds de API y Web aprobados. La suite de API pasó 370 pruebas con PostgreSQL aislado y tuvo 4 omisiones configuradas. El artefacto standalone pasó sus 3 pruebas de runtime, incluido el healthcheck HTTP 200. Web pasó 106 pruebas unitarias. La suite de seguridad comprobó la duración de la cookie, el vencimiento persistido, el rechazo al llegar al límite y la ausencia de renovación por actividad.
+
+Playwright pasó 32 casos de `auth.spec.ts` contra el stack local, en Chromium de escritorio y móvil emulado a 390 px. El reloj simulado verificó la expiración con la pantalla abierta, el retorno al primer plano, la reapertura con la cookie caducada, la reautenticación y la conservación de obras guardadas. También se probaron las respuestas sin `sessionExpiresAt`, el logout y los permisos. Los logs privados están en `~/.local/state/ceo-construcciones-codex/mission14.diRYoZ54/` (API), `mission14.RaMYxdqH/` (runtime), `mission14.HHYIFTRd/` (builds) y `mission14.PV02tK9o/` (Playwright final).
+
+El cambio queda en `main` local, sin commit ni despliegue. La validación operativa en dispositivos de CEO queda pendiente. [Seguimiento de puesta en marcha](PLAN-PUESTA-EN-MARCHA-CEO.md#id-14--sesiones-de-12-horas).
+
 ## 15/12/2026 · ID 13 · Compartir el PDF de una OC
 
 Codex agregó **Compartir PDF** en `main` local sobre `d27424f9dc5aabe8dbbf3ed94f6263f5a5d12c00`. La acción está disponible en móviles compatibles para perfiles con permiso económico y acceso al detalle completo de una OC emitida o recibida parcial o totalmente. El menú nativo recibe el archivo `OC-{número}.pdf` con los bytes entregados por el endpoint existente. Desde ese menú el comprador puede elegir WhatsApp. La descarga **PDF** sigue disponible.

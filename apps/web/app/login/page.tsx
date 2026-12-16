@@ -3,14 +3,14 @@ import { Suspense, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ArrowBigUp, Eye, EyeOff } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { api, ApiError, type Schemas } from '@/lib/api';
-import { useSession } from '@/lib/session';
+import { api, ApiError } from '@/lib/api';
+import { useSession, type LoginResponse } from '@/lib/session';
 import { Button, ErrorBox, TextField } from '@/components/ui';
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, setUser } = useSession();
+  const { user, expired, startSession } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
@@ -38,12 +38,11 @@ function LoginForm() {
     setPending(true);
     setError(null);
     try {
-      const { data } = await api.post<{ data: Schemas['User'] }>(
+      const { data } = await api.post<LoginResponse>(
         '/auth/login',
         { email: email.trim(), password },
       );
-      setUser(data);
-      router.replace(target);
+      startSession(data);
     } catch (err) {
       const apiErr = err as ApiError;
       setError(apiErr);
@@ -154,6 +153,9 @@ function LoginForm() {
               )}
             </div>
           </div>
+          {!error && (expired || params.get('expired') === '1') && (
+            <ErrorBox error={new Error('Tu sesión venció. Ingresá nuevamente')} />
+          )}
           {error && (
             <ErrorBox
               error={

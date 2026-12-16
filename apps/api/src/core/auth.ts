@@ -12,6 +12,7 @@ import { ApiError } from "./errors";
 const scrypt = promisify(nodeScrypt);
 export type Actor = { id: string; role: Role };
 export const SESSION_COOKIE = "ceo_session";
+export const SESSION_DURATION_SECONDS = 12 * 60 * 60;
 export const sessionHash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
@@ -46,13 +47,13 @@ export function cookieToken(request: Request): string | undefined {
     ?.slice(SESSION_COOKIE.length + 1);
   return raw && /^[a-f0-9]{64}$/.test(raw) ? raw : undefined;
 }
-export function sessionCookie(token: string, maxAge = 60 * 60 * 12): string {
+export function sessionCookie(token: string, maxAge = SESSION_DURATION_SECONDS): string {
   const secure =
     process.env.NODE_ENV === "production" ||
     process.env.COOKIE_SECURE === "true";
   return `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
-export async function authenticate(request: Request): Promise<Actor> {
+export async function authenticateSession(request: Request) {
   const token = cookieToken(request);
   if (!token) throw new ApiError(401, "UNAUTHENTICATED", "Inicie sesión.");
   const session = await db.session.findUnique({
@@ -61,6 +62,10 @@ export async function authenticate(request: Request): Promise<Actor> {
   });
   if (!session || session.expiresAt <= new Date() || !session.user.active)
     throw new ApiError(401, "UNAUTHENTICATED", "Sesión vencida o inválida.");
+  return session;
+}
+export async function authenticate(request: Request): Promise<Actor> {
+  const session = await authenticateSession(request);
   return { id: session.user.id, role: session.user.role };
 }
 export function requireRoles(actor: Actor, ...roles: Role[]): void {

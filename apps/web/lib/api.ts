@@ -158,7 +158,7 @@ async function send(
   }
   if (!res.ok) {
     const err = await toError(res);
-    if (res.status === 401 && path !== '/auth/login')
+    if (res.status === 401 && path !== '/auth/login' && !opts.signal?.aborted)
       unauthorizedListeners.forEach((fn) => fn());
     throw err;
   }

@@ -52,7 +52,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Usuario actual
+         * Usuario y vencimiento de la sesión actual
          * @description Autorización backend por rol y recurso; JEFE_OBRA limitado a sus obras y sin campos económicos.
          */
         get: operations["get__auth_me"];
@@ -5789,6 +5789,32 @@ export interface components {
             role?: components["schemas"]["Role"];
             active?: boolean;
         };
+        LoginSession: {
+            id: string;
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Format: date-time
+             * @description Vencimiento absoluto de esta sesión desde el inicio de sesión.
+             */
+            sessionExpiresAt: string;
+        };
+        CurrentSession: {
+            id: string;
+            email: string;
+            name: string;
+            role: components["schemas"]["Role"];
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: date-time
+             * @description Vencimiento absoluto de esta sesión desde el inicio de sesión.
+             */
+            sessionExpiresAt: string;
+        };
         BaseTemplateInfo: {
             sourceSha256: string;
             notice: string;
@@ -6451,11 +6477,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: {
-                            id: string;
-                            name: string;
-                            role: components["schemas"]["Role"];
-                        };
+                        data: components["schemas"]["LoginSession"];
                     };
                 };
             };
@@ -6708,7 +6730,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["User"];
+                        data: components["schemas"]["CurrentSession"];
                     };
                 };
             };

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Role } from "@prisma/client";
 import { db } from "../src/core/db";
 import {
@@ -141,6 +141,56 @@ describe.skipIf(!enabled)("seguridad contra PostgreSQL aislado", () => {
       "me",
     ]);
     expect(JSON.stringify(await me!.json())).not.toContain("passwordHash");
+  });
+  it("vence tras 12 horas desde login, incluso con actividad, y permite reingresar", async () => {
+    const credentials = { email: `jefe-${suffix}@example.test`, password };
+    const login = () => identity(request("auth/login", credentials), ["auth", "login"]);
+    const beforeLogin = Date.now();
+    const response = (await login())!;
+    const sessionCookie = response.headers.getSetCookie()[0];
+    expect(sessionCookie).toContain("Max-Age=43200");
+    const currentCookie = sessionCookie.split(";")[0];
+    const tokenHash = sessionHash(currentCookie.slice("ceo_session=".length));
+    const { data } = await response.json();
+    const expiresAt = Date.parse(data.sessionExpiresAt);
+    const duration = 43_200_000;
+    expect(expiresAt - duration).toBeGreaterThanOrEqual(beforeLogin);
+    expect(expiresAt - duration).toBeLessThanOrEqual(Date.now());
+    const stored = await db.session.findUniqueOrThrow({ where: { tokenHash } });
+    expect(stored.expiresAt.toISOString()).toBe(data.sessionExpiresAt);
+
+    const me = (session = currentCookie) =>
+      identity(request("auth/me", undefined, session), ["auth", "me"]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const time of [expiresAt - duration / 2, expiresAt - 1]) {
+        vi.setSystemTime(time);
+        const active = (await me())!;
+        expect(active.headers.getSetCookie()).toEqual([]);
+        expect((await active.json()).data.sessionExpiresAt).toBe(data.sessionExpiresAt);
+      }
+      expect(await db.session.findUniqueOrThrow({ where: { tokenHash } })).toEqual(stored);
+
+      vi.setSystemTime(expiresAt);
+      await expect(me()).rejects.toMatchObject({ status: 401 });
+      await expect(authenticate(request("works", undefined, currentCookie)))
+        .rejects.toMatchObject({ status: 401 });
+
+      const renewed = (await login())!;
+      const nextCookie = renewed.headers.getSetCookie()[0].split(";")[0];
+      expect(nextCookie).not.toBe(currentCookie);
+      const next = (await renewed.json()).data;
+      expect(next.sessionExpiresAt).toBe(new Date(expiresAt + duration).toISOString());
+      expect((await (await me(nextCookie))!.json()).data).toMatchObject({
+        id: chiefId,
+        sessionExpiresAt: next.sessionExpiresAt,
+      });
+      await expect(me()).rejects.toMatchObject({ status: 401 });
+      await expect(requireWork({ id: chiefId, role: Role.JEFE_OBRA }, assignedId))
+        .resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("logout revoca sesión y usuario inactivo no puede iniciar sesión", async () => {
     await identity(request("auth/logout", {}, cookie), ["auth", "logout"]);

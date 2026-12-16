@@ -10,6 +10,7 @@ import {
   selectionExportSchema,
 } from "../apps/api/src/modules/selections";
 import { writeFileSync, mkdirSync } from "node:fs";
+import { SESSION_DURATION_SECONDS } from "../apps/api/src/core/auth";
 import {
   laborResourceSchema,
   laborResourcePatchSchema,
@@ -1222,11 +1223,21 @@ const userInput = obj({
 });
 add("UserInput", userInput);
 add("UserPatch", obj({ ...userInput.properties, active: bool }, []));
+const sessionExpiresAt = {
+  type: "string",
+  format: "date-time",
+  description: "Vencimiento absoluto de esta sesión desde el inicio de sesión.",
+};
+const loginSession = add(
+  "LoginSession",
+  obj({ id, name: str, role: ref("Role"), sessionExpiresAt }),
+);
+const currentSession = extend("CurrentSession", "User", { sessionExpiresAt });
 operation(
   "/auth/login",
   "post",
   "Iniciar sesión",
-  obj({ id, name: str, role: ref("Role") }),
+  loginSession,
   {
     public: true,
     input: obj({
@@ -1258,7 +1269,7 @@ paths["/auth/login"].post.responses[200].headers = {
   "Set-Cookie": {
     schema: str,
     description:
-      "Dos campos Set-Cookie separados: ceo_session (Max-Age=43200) y ceo_login_client (Max-Age=900). Ambos HttpOnly; SameSite=Lax; Path=/; Secure en producción; sin Domain. El proxy debe preservar ambos campos sin concatenarlos ni descartarlos.",
+      `Dos campos Set-Cookie separados: ceo_session (Max-Age=${SESSION_DURATION_SECONDS}) y ceo_login_client (Max-Age=900). Ambos HttpOnly; SameSite=Lax; Path=/; Secure en producción; sin Domain. El proxy debe preservar ambos campos sin concatenarlos ni descartarlos.`,
   },
 };
 for (const code of [401, 429]) {
@@ -1284,7 +1295,7 @@ for (const code of [401, 429]) {
   };
 }
 operation("/auth/logout", "post", "Cerrar sesión", obj({ loggedOut: bool }));
-operation("/auth/me", "get", "Usuario actual", ref("User"));
+operation("/auth/me", "get", "Usuario y vencimiento de la sesión actual", currentSession);
 paths["/auth/me"].get["x-roles"] = roles;
 paths["/auth/logout"].post["x-roles"] = roles;
 paths["/auth/login"].post["x-roles"] = roles;
