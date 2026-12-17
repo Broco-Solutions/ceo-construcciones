@@ -1,5 +1,5 @@
 import type { PDFPageProxy, RenderTask } from 'pdfjs-dist';
-import { parseInvoiceQr, type InvoiceQrResult } from './invoice-qr';
+import { normalizeInvoiceTaxId, parseInvoiceQr, validInvoiceTaxId, type InvoiceQrData, type InvoiceQrResult } from './invoice-qr';
 
 export const INVOICE_PDF_LIMITS = {
   files: 30,
@@ -12,7 +12,12 @@ export const INVOICE_PDF_LIMITS = {
 
 type ParsedQr = Exclude<InvoiceQrResult, { error: string }>;
 export type InvoiceOrderReference = { number: number; sources: ('filename' | 'text')[] };
-export type InvoicePdfResult = { invoices: ParsedQr[]; orderReferences: InvoiceOrderReference[]; message?: string };
+export type InvoicePdfResult = {
+  invoices: ParsedQr[];
+  textPrefill?: { data: Partial<InvoiceQrData>; issues: string[] };
+  orderReferences: InvoiceOrderReference[];
+  message?: string;
+};
 
 // Require an explicit label and a standalone integer, excluding dates, amounts and document numbers.
 const orderReferencePattern = /(?<![\p{L}\p{N}])(?:orden\s+de\s+compra|(?:n(?:[oº°.]|ro\.?)?\s+|\/{3}\s*)orden|oc)(?:\s*[:#–-]\s*|\s+)(\d{1,10})(?![\p{L}\p{N}]|[.,/–-]\s*\d)/giu;
@@ -43,6 +48,117 @@ function* textLines(items: PageTextItem[]) {
     previous = item;
   }
   if (line) yield line;
+}
+
+// Fiscal labels and right-aligned values can be emitted as separate PDF items,
+// even with hasEOL between them. Leave the stricter OC line grouping independent.
+function fiscalRows(items: PageTextItem[]) {
+  const horizontal = items.filter((item): item is Extract<PageTextItem, { str: string }> =>
+    'str' in item && !!item.str.trim() && item.height > 0 && item.transform[1] === 0);
+  horizontal.sort((a, b) => b.transform[5] - a.transform[5]);
+  const rows: typeof horizontal[] = [];
+  for (const item of horizontal) {
+    const row = rows.at(-1);
+    const first = row?.[0];
+    if (first && first.transform[5] - item.transform[5] <= Math.min(first.height, item.height) * 0.35) row.push(item);
+    else rows.push([item]);
+  }
+  return rows.map((row) => {
+    row.sort((a, b) => a.transform[4] - b.transform[4]);
+    return row.map((item, index) => {
+      const previous = row[index - 1];
+      if (!previous) return item.str.trimStart();
+      const gap = item.transform[4] - previous.transform[4] - previous.width;
+      const height = Math.min(item.height, previous.height);
+      const separator = gap > height * 1.5 ? '\t' : gap > height * 0.1 ? ' ' : '';
+      return separator + item.str;
+    }).join('').trim();
+  });
+}
+
+const recipientHeading = /(?:^|\t)\s*(?:(?:datos\s+del\s+)?cliente|receptor|destinatario|señor(?:es)?)\b/iu;
+const detailHeading = /(?:^|\t)\s*(?:detalle|descripci[oó]n|cantidad|subtotal|cae)\b/iu;
+const invoiceHeading = /(?:^|\t)\s*factura\b/iu;
+const invoiceLetter = /(?:^|\t)\s*factura\s+([abcem])(?=\s*(?:$|\t|[/·-]?\s*c[oó]digo\b|nro\b))/giu;
+const invoiceCode = /(?:^|\t|factura\s+[abcem]\s*[/·-]?)\s*c[oó]digo\s*:?\s*(\d{2,3})(?=\s|$)/giu;
+const numberLabel = /(?:^|\t)\s*nro\.?\s*:?\s*(\d{4,5}-\d{8})(?=\s|$)/giu;
+const dateLabel = /(?:^|\t)\s*fecha(?:\s+de\s+emisi[oó]n)?\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})(?=\s|$)/giu;
+const taxIdLabel = /(?:^|\t)\s*c\.?u\.?i\.?t\.?(?:\s+del\s+emisor)?\s*:?\s*(\d{2}[- .]?\d{8}[- .]?\d)(?=\s|$)/giu;
+const currencyName = 'ARS|USD|U\\$S|US\\$|pesos argentinos|d[oó]lares estadounidenses';
+const currencyLabel = new RegExp(`(?:^|\\t)\\s*moneda\\s*:?\\s*(${currencyName})(?=\\s*(?:\\t|$))`, 'giu');
+const totalLabel = new RegExp(
+  `(?:^|\\t)\\s*t\\s*o\\s*t\\s*a\\s*l\\s*:?\\s*(?:(${currencyName})\\s*)?\\$?\\s*` +
+  `(\\d{1,3}(?:\\.\\d{3})+|\\d{1,13}),([0-9]{2})(?:\\s*(${currencyName}))?\\s*$`, 'iu',
+);
+
+function readFiscalText(pages: string[][]): InvoicePdfResult['textPrefill'] {
+  const numbers = new Set<string>();
+  const dates = new Set<string>();
+  const taxIds = new Set<string>();
+  const amounts = new Set<string>();
+  const currencies = new Set<string>();
+  const letters = new Set<string>();
+  const codes = new Set<string>();
+  const addCurrency = (currency: string) => currencies.add(/^(?:ars|pesos)/i.test(currency) ? 'ARS' : 'USD');
+
+  for (const rows of pages) {
+    const boundary = rows.findIndex((row) => recipientHeading.test(row) || detailHeading.test(row));
+    const header = boundary < 0 ? rows : rows.slice(0, boundary);
+    const recipient = boundary >= 0 ? recipientHeading.exec(rows[boundary]) : null;
+    if (recipient?.index) header.push(rows[boundary].slice(0, recipient.index));
+    if (header.some((row) => invoiceHeading.test(row))) {
+      for (const row of header) {
+        for (const [, number] of row.matchAll(numberLabel)) numbers.add(number);
+        for (const [, day, month, year] of row.matchAll(dateLabel)) {
+          const date = `${year}-${month}-${day}`;
+          const time = Date.parse(date);
+          if (year !== '0000' && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date) dates.add(date);
+        }
+        for (const [match, raw] of row.matchAll(taxIdLabel)) {
+          // An unlabeled party is only safe in the provider block before the recipient.
+          if (!recipient && !/del\s+emisor/iu.test(match)) continue;
+          const taxId = normalizeInvoiceTaxId(raw);
+          if (validInvoiceTaxId(taxId)) taxIds.add(taxId);
+        }
+        for (const [, letter] of row.matchAll(invoiceLetter)) letters.add(letter.toUpperCase());
+        for (const [, code] of row.matchAll(invoiceCode)) codes.add(code);
+      }
+    }
+    for (const row of rows) {
+      for (const [, currency] of row.matchAll(currencyLabel)) addCurrency(currency);
+      const total = totalLabel.exec(row);
+      if (!total) continue;
+      const [, leadingCurrency, integer, cents, trailingCurrency] = total;
+      const digits = integer.replaceAll('.', '').replace(/^0+(?=\d)/, '');
+      if (digits.length <= 13) amounts.add(`${digits}.${cents}`);
+      if (leadingCurrency) addCurrency(leadingCurrency);
+      if (trailingCurrency) addCurrency(trailingCurrency);
+    }
+  }
+
+  const issues: string[] = [];
+  const conflict = (label: string) => issues.push(`El PDF contiene valores distintos para ${label}. Completá el campo manualmente.`);
+  function unique(values: Set<string>, label: string) {
+    if (values.size > 1) conflict(label);
+    return values.size === 1 ? values.values().next().value : undefined;
+  }
+  const suggestsA = letters.has('A') || codes.has('01');
+  const conflictingType = letters.size > 1 || codes.size > 1 ||
+    (suggestsA && ((letters.size > 0 && !letters.has('A')) || (codes.size > 0 && !codes.has('01'))));
+  if (conflictingType) conflict('el tipo de comprobante');
+  const number = unique(numbers, 'el número de factura');
+  const issuedAt = unique(dates, 'la fecha de emisión');
+  const issuerTaxId = unique(taxIds, 'el CUIT del emisor');
+  const amount = unique(amounts, 'el importe total');
+  const currency = unique(currencies, 'la moneda');
+  const data: Partial<InvoiceQrData> = {};
+  if (number) data.number = number;
+  if (issuedAt) data.issuedAt = issuedAt;
+  if (issuerTaxId) data.issuerTaxId = issuerTaxId;
+  if (amount) data.amount = amount;
+  if (currency) data.currency = currency;
+  if (suggestsA && !conflictingType) data.documentType = 1;
+  if (Object.keys(data).length || issues.length) return { data, issues };
 }
 
 async function scanPage(
@@ -114,6 +230,7 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
   }
 
   const found = new Map<string, ParsedQr>();
+  const fiscalPages: string[][] = [];
   const references = new Map<number, InvoiceOrderReference>();
   let referencesTruncated = false;
   let textReadFailed = false;
@@ -170,6 +287,7 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
             const content = await page.getTextContent();
             signal?.throwIfAborted();
             for (const line of textLines(content.items)) collectReferences(line, 'text');
+            if (!found.size) fiscalPages.push(fiscalRows(content.items));
           } catch {
             signal?.throwIfAborted();
             textReadFailed = true;
@@ -212,5 +330,9 @@ export async function readInvoicePdf(file: File, signal?: AbortSignal): Promise<
     textReadFailed ? 'No se pudo leer el texto en todas las páginas inspeccionadas.' : undefined,
     referencesTruncated ? `Se muestran las primeras ${INVOICE_PDF_LIMITS.orderReferences} referencias de OC. Buscá las demás manualmente.` : undefined,
   ];
-  return { invoices: [...found.values()], orderReferences: [...references.values()], message: notices.filter(Boolean).join(' ') || undefined };
+  const textPrefill = !found.size ? readFiscalText(fiscalPages) : undefined;
+  return {
+    invoices: [...found.values()], ...(textPrefill && { textPrefill }),
+    orderReferences: [...references.values()], message: notices.filter(Boolean).join(' ') || undefined,
+  };
 }

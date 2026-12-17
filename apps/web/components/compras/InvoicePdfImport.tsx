@@ -12,8 +12,12 @@ type Invoice = Schemas['PurchaseInvoiceDetail'];
 type InvoiceListItem = Schemas['PurchaseInvoiceListItem'];
 type ParsedQr = InvoicePdfResult['invoices'][number];
 
+type ReviewSource =
+  | ({ kind: 'qr' } & ParsedQr)
+  | { kind: 'text'; data: NonNullable<InvoicePdfResult['textPrefill']>['data']; issues: string[] }
+  | { kind: 'manual'; issues: string[] };
 type Review = {
-  qr: ParsedQr;
+  source: ReviewSource;
   prefill: InvoicePrefill;
   supplier?: Supplier;
   candidates: Invoice[];
@@ -40,9 +44,11 @@ async function catalogPages<T>(path: string, query: Record<string, string>, sign
   }
 }
 
-async function prepareReview(qr: ParsedQr, order: InvoiceOrder | undefined, orderSupplier: Supplier | undefined, signal: AbortSignal): Promise<Review> {
-  const { issuerTaxId, number, documentType } = qr.data;
-  const review: Review = { qr, prefill: { ...qr.data }, order, candidates: [], notices: [...qr.issues] };
+async function prepareReview(source: ReviewSource, order: InvoiceOrder | undefined, orderSupplier: Supplier | undefined, signal: AbortSignal): Promise<Review> {
+  const data = source.kind === 'manual' ? {} : source.data;
+  const { issuerTaxId, number, documentType } = data;
+  const review: Review = { source, prefill: { ...data }, order: source.kind === 'text' && !issuerTaxId ? undefined : order,
+    candidates: [], notices: [...source.issues] };
   if (!issuerTaxId) return review;
 
   const matches = (await catalogPages<Supplier>('/suppliers', { search: issuerTaxId }, signal))
@@ -51,7 +57,8 @@ async function prepareReview(qr: ParsedQr, order: InvoiceOrder | undefined, orde
   if (order?.supplierId && !orderSupplier) review.order = undefined;
   if (order && orderTaxId !== issuerTaxId && validInvoiceTaxId(orderTaxId)) {
     review.order = undefined;
-    review.notices.push(`El CUIT del QR no corresponde a ${orderLabel(order)}. Esa orden no se preseleccionó.`);
+    const origin = source.kind === 'qr' ? 'del QR' : 'del texto del PDF';
+    review.notices.push(`El CUIT ${origin} no corresponde a ${orderLabel(order)}. Esa orden no se preseleccionó.`);
   }
   if (matches.length === 1) {
     review.supplier = matches[0];
@@ -61,6 +68,7 @@ async function prepareReview(qr: ParsedQr, order: InvoiceOrder | undefined, orde
       review.notices.push('La OC de origen tiene otro proveedor. Verificá el proveedor antes de asociar órdenes.');
     }
   } else {
+    if (source.kind === 'text') review.order = undefined;
     review.notices.push(matches.length ? 'Varios proveedores coinciden por CUIT. Elegí el correcto.' : 'Elegí el proveedor y confirmá el CUIT.');
   }
 
@@ -133,13 +141,19 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
         const file = files[index];
         const result = await readInvoicePdf(file, signal);
         const reviews: Review[] = [];
-        for (const qr of result.invoices) {
+        const sources: ReviewSource[] = result.invoices.map((qr) => ({ kind: 'qr', ...qr }));
+        if (!sources.length) {
+          const text = result.textPrefill;
+          sources.push(text && Object.keys(text.data).length ? { kind: 'text', ...text } :
+            { kind: 'manual', issues: text?.issues ?? [] });
+        }
+        for (const source of sources) {
           try {
-            reviews.push(await prepareReview(qr, order, orderSupplier, signal));
+            reviews.push(await prepareReview(source, order, orderSupplier, signal));
           } catch {
             signal.throwIfAborted();
-            reviews.push({ qr, prefill: qr.data, candidates: [], notices: [
-              ...qr.issues, 'No se pudieron verificar el proveedor y las coincidencias. Revisá antes de confirmar.',
+            reviews.push({ source, prefill: source.kind === 'manual' ? {} : source.data, candidates: [], notices: [
+              ...source.issues, 'No se pudieron verificar el proveedor y las coincidencias. Revisá antes de confirmar.',
             ] });
           }
         }
@@ -161,10 +175,11 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
 
   const current = items.find((item) => item.id === active);
   const review = choice ? current?.reviews[Number(choice)] : undefined;
+  const needsManualType = review?.source.kind === 'qr' && review.source.manualType;
   const saved = items.flatMap((item) => item.saved ? [item.saved] : []);
   function openReview(item?: Item) {
     setActive(item?.id);
-    setChoice(item && item.reviews.length <= 1 ? '0' : '');
+    setChoice(item?.reviews.length === 1 ? '0' : '');
     setManualTypeConfirmed(false);
   }
 
@@ -172,14 +187,17 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
     update(item.id, { saved: invoice });
     onSaved(invoice);
     const index = items.indexOf(item);
-    const next = [...items.slice(index + 1), ...items.slice(0, index)].find((entry) =>
-      !entry.saved && !entry.processing && entry.reviews.length === 1 && !entry.reviews[0].qr.manualType);
+    const next = [...items.slice(index + 1), ...items.slice(0, index)].find((entry) => {
+      const source = entry.reviews[0]?.source;
+      return !entry.saved && !entry.processing && entry.reviews.length === 1 &&
+        (source?.kind === 'text' || (source?.kind === 'qr' && !source.manualType));
+    });
     openReview(next);
   }
 
   function candidates(value?: Review) {
-    const data = value?.qr.data;
-    if (!data) return [];
+    if (!value || value.source.kind === 'manual') return [];
+    const data = value.source.data;
     const sameInvoice = saved.filter((invoice) => invoice.number === data.number && invoice.issuerTaxId === data.issuerTaxId &&
       (!invoice.documentType || !data.documentType || invoice.documentType === data.documentType));
     return [...new Map([...value.candidates, ...sameInvoice].map((invoice) => [invoice.id, invoice])).values()];
@@ -226,7 +244,8 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
         <div className="stack" aria-live="polite">
           {items.map((item) => {
             const value = item.reviews.length === 1 ? item.reviews[0] : undefined;
-            const { number, amount, currency } = item.saved ?? value?.qr.data ?? {};
+            const { number, amount, currency } = item.saved ?? value?.prefill ?? {};
+            const fiscalCurrency = value?.source.kind === 'qr' ? value.source.fiscalCurrency : undefined;
             const supplier = item.saved?.supplierName ?? value?.supplier?.name;
             const status = item.saved ? 'Registrada' : item.processing ? 'Procesando' : candidates(value).length ? 'Posible duplicado' :
               !value || !value.supplier || value.notices.length || item.message ? 'Requiere completar datos' : 'Lista para revisar';
@@ -236,7 +255,7 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
                 ['Resultado de lectura', status],
                 ['Proveedor', supplier ?? 'A confirmar'],
                 ['Número de factura', number ?? 'Sin confirmar'],
-                ['Importe total', currency ? invoiceMoney(amount ?? null, currency) : [amount, value?.qr.fiscalCurrency].filter(Boolean).join(' ') || 'Sin confirmar'],
+                ['Importe total', currency ? invoiceMoney(amount ?? null, currency) : [amount, fiscalCurrency].filter(Boolean).join(' ') || 'Sin confirmar'],
               ]} />
               {item.message && <p>{item.message}</p>}
               {!item.processing && !item.saved && <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -259,17 +278,18 @@ export function InvoicePdfImport({ order, onClose, onSaved }: {
             </ul>
           </section>}
           {current.reviews.length > 1 && <SelectField label="Comprobante para revisar" value={choice} placeholder="Elegí un comprobante"
-            options={current.reviews.map(({ qr }, index) => ({ value: String(index),
-              label: [qr.data.number ?? `Comprobante ${index + 1}`, qr.data.issuerTaxId, qr.data.documentType].filter(Boolean).join(' · ') }))}
+            options={current.reviews.map(({ prefill }, index) => ({ value: String(index),
+              label: [prefill.number ?? `Comprobante ${index + 1}`, prefill.issuerTaxId, prefill.documentType].filter(Boolean).join(' · ') }))}
             onChange={(event) => { setChoice(event.target.value); setManualTypeConfirmed(false); }} />}
+          {review?.source.kind === 'text' && <p>Datos sugeridos desde el texto del PDF. Verificá antes de registrar.</p>}
           {review?.notices.map((notice) => <p key={notice}>{notice}</p>)}
           {candidates(review).length > 0 && <p>Posible duplicado. Elegí una factura existente para consultar sus datos o vincular órdenes.</p>}
-          {review?.qr.manualType && !manualTypeConfirmed && <Button variant="sec"
+          {needsManualType && !manualTypeConfirmed && <Button variant="sec"
             onClick={() => setManualTypeConfirmed(true)}>Revisar manualmente el tipo de comprobante</Button>}
-          {choice && (!review?.qr.manualType || manualTypeConfirmed) ? (
-            <InvoiceForm key={`${current.id}:${choice}`} prefill={review?.prefill ?? {}} candidates={candidates(review)}
+          {review && (!needsManualType || manualTypeConfirmed) ? (
+            <InvoiceForm key={`${current.id}:${choice}`} prefill={review.prefill} candidates={candidates(review)}
               orderReferences={current.orderReferences}
-              order={review ? review.order : order} initialOrderType={order?.orderType}
+              order={review.order} initialOrderType={order?.orderType}
               onCancel={() => openReview()} onSaved={(invoice) => finishReview(current, invoice)} />
           ) : <Button variant="ghost" onClick={() => openReview()}>Cancelar revisión</Button>}
         </div>}

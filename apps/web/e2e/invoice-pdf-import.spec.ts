@@ -14,7 +14,11 @@ const row = (page: Page, name: string) => page.locator('section.card')
   .filter({ has: page.getByRole('button', { name: `Revisar ${name}.pdf`, exact: true }) }).last();
 const review = (page: Page, name: string) => page.getByRole('button', { name: `Revisar ${name}.pdf`, exact: true }).click();
 
-function textPdf(name: string, pages: string[][]) {
+// QR sintético con el texto QR-LEGADO-SINTETICO, codificado en filas de 25 módulos.
+const legacyQr = ('1fc947f 1047341 175d15d 174ec5d 1744c5d 1048641 1fd557f 1df00 1df64c4 a863e7 8588ad 7b2313 8e11d5 ' +
+  '40bb04 1367557 e9df40 11fa5f5 12510 1fdc95f 1056111 175d1f5 174fb20 175b679 105dec2 1fda7d7').split(' ');
+
+function textPdf(name: string, pages: string[][], withLegacyQr = false) {
   // A minimal PDF with its own text layer, built from ASCII test data.
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -22,7 +26,10 @@ function textPdf(name: string, pages: string[][]) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
   for (const lines of pages) {
-    const content = lines.map((line, index) =>
+    const qr = withLegacyQr ? legacyQr.flatMap((row, y) =>
+      [...parseInt(row, 16).toString(2).padStart(25, '0')].flatMap((cell, x) =>
+        cell === '1' ? [`${40 + x * 3} ${120 - y * 3} 3 3 re`] : [])).join('\n') + '\nf\n' : '';
+    const content = qr + lines.map((line, index) =>
       `BT /F1 12 Tf 40 ${750 - index * 24} Td (${line.replace(/[\\()]/g, '\\$&')}) Tj ET\n`).join('');
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
@@ -39,6 +46,16 @@ function textPdf(name: string, pages: string[][]) {
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n` +
     `<< /Root 1 0 R /Size ${objects.length + 1} >>\nstartxref\n${xref}\n%%EOF\n`;
   return { name, mimeType: 'application/pdf', buffer: Buffer.from(pdf) };
+}
+
+function fiscalPdf(name: string, number: string, issuer: string, recipient = '20-12345678-6', duplicateTotal = '1.094.592,08') {
+  const lines = [
+    'Factura A', 'Codigo 01', `Nro. ${number}`, 'Fecha 02/12/2026', `CUIT: ${issuer}`,
+    'Cliente: Receptor sintetico', `CUIT: ${recipient}`, 'Remito Nro. 0004-00002915',
+    'Subtotal 904.621,55', 'IVA 189.970,53', 'T O T A L $ 1.094.592,08', 'Fecha Vto. CAE: 12/12/2026',
+  ];
+  const duplicate = lines.map((line) => line.replace('1.094.592,08', duplicateTotal));
+  return textPdf(`${name}.pdf`, [['ORIGINAL', ...lines], ['DUPLICADO', ...duplicate]], true);
 }
 
 async function capture(page: Page, info: TestInfo, name: string) {
@@ -511,4 +528,119 @@ test('360 px: confirma una sola factura de tres páginas con sugerencias selecci
     await db.$disconnect();
     await api.dispose();
   }
+});
+
+test('360 px: registra una sola factura desde el texto, conserva la edición y reconoce el duplicado', async ({ page }, info) => {
+  const { order, supplier } = await setup();
+  const number = '0004-00007131';
+  const name = `Factura sintética - OC ${order.number}`;
+  const pdf = fiscalPdf(name, number, '30-00000000-7');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await login(page, 'COMPRAS');
+  await page.goto('/administracion');
+  const writes: { url: string; body: unknown }[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push({ url: request.url(), body: request.postDataJSON() });
+  });
+  await page.getByRole('button', { name: 'Cargar PDF', exact: true }).click();
+  await chooser(page).setInputFiles(pdf);
+  await expect(row(page, name)).toContainText(supplier.name);
+  await expect(row(page, name)).toContainText(number);
+  await expect(row(page, name)).toContainText('1094592.08');
+  await expect(row(page, name)).toContainText('El QR no contiene una URL fiscal válida.');
+
+  const exactOrder = (url: URL) => url.pathname.endsWith('/purchase-orders') &&
+    url.searchParams.get('number') === String(order.number) && url.searchParams.get('pageSize') === '1';
+  let releaseOrders = () => {};
+  const waitingOrders = new Promise<void>((resolve) => { releaseOrders = resolve; });
+  await page.route(exactOrder, async (route) => {
+    await waitingOrders;
+    await route.continue().catch(() => {});
+  }, { times: 1 });
+  await Promise.all([page.waitForRequest((request) => exactOrder(new URL(request.url()))), review(page, name)]);
+  await expect(page.getByText('Datos sugeridos desde el texto del PDF. Verificá antes de registrar.')).toBeVisible();
+  await expect(page.getByLabel('Comprobante para revisar')).toHaveCount(0);
+  await expect(page.getByLabel('Proveedor de la factura')).toHaveValue(supplier.name);
+  await expect(page.getByLabel('Número de factura', { exact: true })).toHaveValue(number);
+  await expect(page.getByLabel('CUIT del emisor')).toHaveValue(issuerTaxId);
+  await expect(page.getByLabel('Fecha de emisión')).toHaveValue('2026-12-02');
+  await expect(page.getByLabel('Tipo de comprobante')).toHaveValue('1');
+  const amount = page.getByLabel('Importe total', { exact: true });
+  const currency = page.getByLabel('Moneda de factura');
+  await expect(amount).toHaveValue('1094592,08');
+  await expect(currency).toHaveValue('');
+  await amount.fill('1094592,09');
+  await currency.fill('ARS');
+  releaseOrders();
+  const suggestions = page.getByRole('region', { name: 'Sugerencias de vinculación de OC' });
+  const add = suggestions.getByRole('button', { name: `Agregar OC-${order.number} · Operativa`, exact: true });
+  await expect(add).toBeVisible();
+  await expect(amount).toHaveValue('1094592,09');
+  await expect(currency).toHaveValue('ARS');
+  await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+  await add.click();
+  await expect(page.getByLabel(`Asignado a OC-${order.number} · Operativa`)).toHaveValue('');
+  await capture(page, info, '360-precarga-textual');
+  expect(writes).toEqual([]);
+  await page.getByRole('button', { name: 'Registrar factura', exact: true }).click();
+  await expect(page.getByText('Facturas procesadas: 1 de 1', { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ url: expect.stringMatching(/\/purchase-invoices$/), body: {
+    supplierId: supplier.id, number, issuerTaxId, issuedAt: '2026-12-02', documentType: 1, amount: '1094592.09', currency: 'ARS',
+    links: [{ orderType: 'OPERATIONAL', orderId: order.id, allocatedAmount: null }],
+  } }]);
+
+  await chooser(page).setInputFiles(pdf);
+  await expect(row(page, name)).toContainText('Posible duplicado');
+  await review(page, name);
+  await expect(page.getByRole('button', { name: `Elegir factura ${number}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  expect(writes).toHaveLength(1);
+});
+
+test('390 px: exige elegir proveedor si el CUIT textual no coincide o es ambiguo y permite cancelar sin escrituras', async ({ page }, info) => {
+  const { order, supplier } = await setup();
+  const name = `Factura de emisor sin coincidencia - OC ${order.number}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'COMPRAS');
+  await page.goto('/administracion');
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(request.url());
+  });
+  await page.getByRole('button', { name: 'Cargar PDF', exact: true }).click();
+  await chooser(page).setInputFiles(fiscalPdf(name, '0004-00007132', '20-12345678-6', '30-00000000-7', '1.094.592,09'));
+  await expect(row(page, name)).toContainText('A confirmar');
+  await review(page, name);
+  await expect(page.getByText('Elegí el proveedor y confirmá el CUIT.')).toBeVisible();
+  const supplierField = page.getByLabel('Proveedor de la factura');
+  await expect(supplierField).toHaveValue('');
+  await expect(page.getByLabel('CUIT del emisor')).toHaveValue('20123456786');
+  await expect(page.getByLabel('Importe total', { exact: true })).toHaveValue('');
+  await expect(page.getByText(/El PDF contiene valores distintos para el importe total/)).toBeVisible();
+  await expect(page.getByLabel('Moneda de factura')).toHaveValue('');
+  await expect(page.getByRole('region', { name: 'Sugerencias de vinculación de OC' })).toHaveCount(0);
+  await supplierField.fill(supplier.name);
+  await page.getByRole('option').filter({ hasText: supplier.name }).click();
+  await expect(page.getByText('OC seleccionadas: 0', { exact: true })).toBeVisible();
+  await capture(page, info, '390-precarga-proveedor-manual');
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page.getByText('Facturas procesadas: 0 de 1', { exact: true })).toBeVisible();
+
+  const db = testDatabase();
+  try {
+    // Simula un segundo proveedor histórico con la misma identificación, almacenada con otro formato.
+    await db.supplier.create({ data: { name: 'Otro proveedor PDF sintético', code: 'PROV-PDF-ALTERNATIVO',
+      taxId: '30.00000000.7' } });
+    const ambiguous = 'Factura de proveedor ambiguo';
+    await chooser(page).setInputFiles(fiscalPdf(ambiguous, '0004-00007133', '30-00000000-7'));
+    await expect(row(page, ambiguous)).toContainText('A confirmar');
+    await review(page, ambiguous);
+    await expect(page.getByText('Varios proveedores coinciden por CUIT. Elegí el correcto.')).toBeVisible();
+    await expect(page.getByLabel('Proveedor de la factura')).toHaveValue('');
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  } finally {
+    await db.supplier.deleteMany({ where: { code: 'PROV-PDF-ALTERNATIVO' } });
+    await db.$disconnect();
+  }
+  expect(writes).toEqual([]);
 });

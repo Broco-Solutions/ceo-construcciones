@@ -1,5 +1,13 @@
 # Estado del proyecto — CEO Construcciones
 
+## 17/12/2026 · ID 12C · Precarga de facturas desde el texto del PDF
+
+Codex incorporó en `main` local sobre `9db84285c668f16b0a304db70431a45e105419ed` la precarga de número, tipo, fecha, CUIT emisor, total y moneda a partir del texto digital cuando falta un QR fiscal interpretable. Las copias ORIGINAL y DUPLICADO generan una sola revisión. Los campos contradictorios quedan vacíos con un aviso. La moneda requiere confirmación si el texto solo muestra `$`. El proveedor se sugiere con una coincidencia única y exacta por CUIT. Las OC se eligen y se confirman aparte.
+
+**Verificación local.** Pasaron 117 pruebas unitarias de Web, los 8 casos de `invoice-pdf-import.spec.ts` en PostgreSQL 18.7 aislado, los typechecks y builds de Web y API y el healthcheck HTTP 200. Los PDF sintéticos cubrieron QR legado, prioridad del QR fiscal, copias, edición manual, duplicados, proveedor ambiguo y cancelación sin escrituras. Playwright verificó la revisión sin desbordamiento horizontal a 360 y 390 px. Los logs y capturas de la verificación están en `~/.local/state/ceo-construcciones-codex/mission12c-text.0Emu4zWP/`.
+
+La aceptación del ID 12C sigue pendiente hasta repetir la prueba con Alejo y las cuatro facturas reales autorizadas de Materiales Avenida. El cambio se mantiene en `main` local, sin commit ni publicación. [Seguimiento de 12C](PLAN-PUESTA-EN-MARCHA-CEO.md#id-12--registro-y-vinculación-de-facturas).
+
 ## 16/12/2026 · ID 12C · Sugerencias de OC en facturas PDF
 
 Codex incorporó en `main` local sobre `24f12a76a52066721e93aefa2771d74e866aa157` la detección de referencias explícitas en el nombre y la capa de texto del PDF. La revisión agrupa cada número y muestra sus orígenes. Se inspeccionan hasta 20 páginas y se muestran hasta 20 referencias distintas por archivo, con aviso al superar esos límites. Un QR legado conserva la alternativa manual.

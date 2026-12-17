@@ -108,3 +108,82 @@ describe('Referencias de OC en facturas PDF', () => {
     expect(result.message).toContain(`primeras ${orderReferences} referencias de OC`);
   });
 });
+
+describe('Precarga fiscal desde el texto del PDF', () => {
+  const point = { x: 0, y: 0 };
+  const location = { topLeftCorner: point, topRightCorner: point, bottomLeftCorner: point, bottomRightCorner: point };
+  const file = new File(['%PDF-1.4'], 'Factura sintética - OC 1641.pdf');
+
+  function invoice(copy: string) {
+    return [
+      fragment(copy, 10, 780), fragment('Factura A', 250, 750), fragment('Código 01', 250, 730),
+      fragment('0004-00002913', 420, 710), fragment('Nro.', 330, 710, 20, true),
+      fragment('Fecha', 330, 690), fragment('02/12/2026', 420, 690),
+      fragment('CUIT: 30-00000000-7', 10, 670),
+      fragment('Cliente: Receptor sintético', 10, 610), fragment('CUIT: 20-12345678-6', 10, 590),
+      fragment('Remito Nro. 0004-00010000', 10, 570), fragment('Subtotal: 904.621,55', 10, 400),
+      fragment('IVA: 189.970,53', 10, 380), fragment('Descuento: 0,00', 10, 360),
+      fragment('T O T A L', 280, 320, 45, true), fragment('$ 1.094.592,08', 470, 320),
+      fragment('Moneda: ARS o USD', 10, 300),
+      fragment('Fecha Vto. CAE: 12/12/2026', 10, 80), fragment('Fecha de pago: 10/12/2026', 10, 60),
+    ];
+  }
+
+  it('consolida original y duplicado con QR legado y deja la moneda ambigua vacía', async () => {
+    mockPdf([invoice('ORIGINAL'), invoice('DUPLICADO')]);
+    decode.mockReturnValueOnce({ data: 'QR-LEGADO-SINTETICO', location });
+    const result = await readInvoicePdf(file);
+    expect(result.invoices).toEqual([]);
+    expect(result.orderReferences).toEqual([{ number: 1641, sources: ['filename'] }]);
+    expect(result.textPrefill).toEqual({ data: {
+      number: '0004-00002913', documentType: 1, issuedAt: '2026-12-02', issuerTaxId: '30000000007', amount: '1094592.08',
+    }, issues: [] });
+  });
+
+  it('omite cada campo contradictorio y conserva los campos coincidentes', async () => {
+    const original = [...invoice('ORIGINAL'), fragment('Moneda ARS', 10, 310)];
+    const duplicate = invoice('DUPLICADO').map((item) => ({
+      ...item, str: item.str.replace('0004-00002913', '0004-00002914').replace('1.094.592,08', '1.094.592,09')
+        .replace('Factura A', 'Factura B').replace('Código 01', 'Código 06')
+        .replace('02/12/2026', '03/12/2026').replace('30-00000000-7', '20-12345678-6'),
+    }));
+    mockPdf([original, [...duplicate, fragment('Moneda USD', 10, 310)]]);
+    const result = await readInvoicePdf(file);
+    expect(result.textPrefill?.data).toEqual({});
+    expect(result.textPrefill?.issues).toHaveLength(6);
+
+    mockPdf([original, [...invoice('DUPLICADO'), fragment('TOTAL 9,00', 10, 290)]]);
+    const partial = (await readInvoicePdf(file)).textPrefill;
+    expect(partial?.data).toMatchObject({ number: '0004-00002913', currency: 'ARS' });
+    expect(partial?.data).not.toHaveProperty('amount');
+    expect(partial?.issues).toEqual([expect.stringContaining('importe total')]);
+  });
+
+  it('omite el CUIT del cliente, fechas ajenas o inválidas y valores fuera de la fila', async () => {
+    mockPdf([[
+      fragment('Factura A Código 06', 10, 770),
+      fragment('CUIT: 30-00000000-8', 10, 740), fragment('Fecha 31/02/2026', 10, 720),
+      fragment('Remito Nro. 0004-00002914', 10, 700), fragment('Pago Fecha 10/12/2026', 10, 680),
+      fragment('Cliente', 10, 660), fragment('CUIT: 20-12345678-6', 10, 640),
+      fragment('Subtotal 9,00', 10, 620), fragment('IVA 1,00', 10, 600), fragment('TOTAL DESCUENTOS 2,00', 10, 580),
+      fragment('T O T A L', 10, 560), fragment('10,00', 240, 540),
+    ]]);
+    expect((await readInvoicePdf(file)).textPrefill).toEqual({ data: {}, issues: [expect.stringContaining('tipo de comprobante')] });
+  });
+
+  it('acepta una moneda explícita junto al total y conserva los centavos exactos', async () => {
+    mockPdf([[fragment('TOTAL US$ 9.999.999.999.999,01', 10, 300)]]);
+    expect((await readInvoicePdf(file)).textPrefill?.data).toEqual({ amount: '9999999999999.01', currency: 'USD' });
+  });
+
+  it('prioriza un QR fiscal posterior aunque solo tenga algunos campos válidos', async () => {
+    mockPdf([invoice('ORIGINAL'), []]);
+    for (let scan = 0; scan < 5; scan++) decode.mockReturnValueOnce(undefined);
+    const payload = btoa('{"ver":1,"ptoVta":4,"nroCmp":12001}');
+    decode.mockReturnValueOnce({ data: `https://www.arca.gob.ar/fe/qr/?p=${payload}`, location });
+    const result = await readInvoicePdf(file);
+    expect(result.invoices).toHaveLength(1);
+    expect(result.invoices[0].data).toEqual({ number: '00004-00012001' });
+    expect(result).not.toHaveProperty('textPrefill');
+  });
+});
