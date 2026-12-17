@@ -37,7 +37,7 @@ La implementación funcional F1–F7 está verificada. El estado de candidato/CI
 | R29 | Fuera de la misión, por instrucción del usuario | Sin cambios de configuración | No se declara verificado | Obligación contractual preservada |
 | R30 | DG REV C real, costos/venta/recargos/PDF y demanda conocida | read-historical-xls.py; reconcile-dg.ts; historical-db-fixture.ts | DG-1153-RECONCILIACION.md; verification.json privado | T46 ejecutado con diferencias; composición física completa pendiente de datos |
 
-La demanda de fuentes incompletas conserva `materialDemandIncomplete`, `exact: false` y advertencias. No se marca completa la composición física DG por disponer de un costo agregado. BASE y DG no se cargaron en producción. La transición empresarial exige el export definitivo; el adaptador probado no equivale a haber migrado las OC reales.
+La demanda de fuentes incompletas conserva `materialDemandIncomplete`, `exact: false` y advertencias. No se marca completa la composición física DG por disponer de un costo agregado. BASE y DG no se cargaron en producción. La transición empresarial exige el export definitivo; el adaptador probado no equivale a haber migrado las OC reales. El ensayo del 17/12 amplía la evidencia técnica con restauración lógica aislada, dry-run productivo y reemplazo provisorio simulado. La ejecución y aceptación operativa del corte siguen pendientes. [Evidencia ID 11C/11D](ESTADO-PROYECTO.md#17122026--id-11c11d--preparación-del-histórico-provisorio).
 
 
 ## Correcciones de aceptación posteriores al PR8

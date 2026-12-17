@@ -154,6 +154,8 @@ El 11/12/2026 Codex verificó en 11C las asociaciones del archivo original y las
 - [ ] **11D.2 — Ejecución autorizada.** Sólo tras aprobación y respaldo verificado, ejecutar la migración en el destino correcto, registrar huella, fecha, lote, versión, conteos, errores y auditoría. No cambiar infraestructura ni credenciales por iniciativa propia. No iniciar cargas productivas por el solo hecho de existir este plan.
 - [ ] **11E — Verificación y habilitación.** Conciliar recuentos del corte y muestras de OC/facturas con Alejo, validar búsquedas, totales, datos existentes, próxima numeración y operación nueva sin impacto histórico en stock. Entregar reporte de excepciones y comunicar el inicio autorizado. La aplicación anterior se conserva como respaldo/consulta; evitar doble emisión.
 
+**17/12/2026 · Preparación provisoria 11C/11D · Codex, `main` local.** El dry-run productivo y el reemplazo ensayado sobre la restauración lógica están documentados en el [estado del proyecto](ESTADO-PROYECTO.md#17122026--id-11c11d--preparación-del-histórico-provisorio). 11C.1 sigue abierto por la evidencia de retención a 30 días. Railway mostró los calendarios diario, semanal y mensual y la copia manual informada. Para 11D.1/11D.2 sigue pendiente la autorización de escritura para el lote provisorio, y para el corte siguen pendientes el JSON definitivo, la revisión de excepciones y la continuidad de numeración.
+
 **Cierre:** aceptación de Alejo del histórico y circuito real, respaldo recuperable, corte documentado y confirmación de uso del sistema nuevo. Cualquier discrepancia material bloquea el aviso de inicio hasta resolverla o acordar una excepción explícita.
 
 ### Fase 5 — Composiciones y catálogos (en paralelo)

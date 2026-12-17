@@ -173,7 +173,7 @@ function consistent(refs: Reference[]) {
 }
 
 export async function prepareFirebaseHistory(
-  source: ReturnType<typeof parseFirebaseHistory>, catalog: Catalog, normalizeNumber: (number: string) => Promise<string>,
+  source: ReturnType<typeof parseFirebaseHistory>, catalog: Catalog, normalizeNumbers: (numbers: string[]) => Promise<Map<string, string>>,
 ) {
   const { data, sha256 } = source;
   const conflicts: Issue[] = [];
@@ -187,7 +187,6 @@ export async function prepareFirebaseHistory(
   const suppliers: (Match & { orderNumber: number; name: string; sourceCode?: string })[] = [];
   const works: typeof suppliers = [];
   const orderNumbers = new Set<number>();
-  const numberKeys = new Map<string, string>();
   const sourceCounts = {
     orders: Object.keys(data.ordenes).length,
     lines: 0, withoutLines: 0, withoutSupplier: 0, withInvoiceReference: 0,
@@ -206,7 +205,7 @@ export async function prepareFirebaseHistory(
       order.facturas?.length ? order.facturas.map((ref) => ref.num) : order.factura ? [order.factura.num] : []),
     ...Object.entries(data.conciliaciones).flatMap(([key, entry]) => [key, entry.num]),
   ]);
-  for (const number of distinctNumbers) numberKeys.set(number, await normalizeNumber(number));
+  const numberKeys = await normalizeNumbers([...distinctNumbers]);
 
   for (const [sourceId, row] of Object.entries(data.ordenes).sort(([a], [b]) => a.localeCompare(b, "en"))) {
     const originalNumber = orderNumber.safeParse(row.num);

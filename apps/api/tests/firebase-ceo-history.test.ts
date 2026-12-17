@@ -16,7 +16,8 @@ const make = (orders: ReturnType<typeof order>[], fields: Record<string, unknown
   }));
 const identity = async (num: string) => num;
 async function prepare(bytes: Buffer, catalog: Parameters<typeof prepareFirebaseHistory>[1] = { suppliers: [], works: [] }) {
-  return prepareFirebaseHistory(parseFirebaseHistory(bytes), catalog, identity);
+  return prepareFirebaseHistory(parseFirebaseHistory(bytes), catalog, async (numbers) =>
+    new Map(await Promise.all(numbers.map(async (number) => [number, await identity(number)] as const))));
 }
 
 describe("Transformación del histórico Firebase", () => {

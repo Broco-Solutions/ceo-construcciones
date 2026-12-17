@@ -66,6 +66,10 @@ pnpm --dir apps/api exec tsx scripts/import-firebase-ceo-history.ts \
 
 Para repetir, generar y confirmar un dry-run sobre el estado nuevo. Las identidades usan SHA-256 de las claves estables de origen. El registro del lote permite comprobar la existencia de sus filas y vínculos al repetir. Las correcciones posteriores se preservan. Las identidades o números ocupados por otra fuente, la desaparición de filas del lote y las colisiones de comprobantes bloquean la escritura.
 
+## Preparación de la carga provisoria
+
+El ensayo del 17/12/2026 agregó el dry-run productivo de sólo lectura y el reemplazo verificado por manifiesto, huellas de las filas y auditoría de origen. Se probó la importación y la sustitución en una restauración lógica aislada, y se registraron las coincidencias y excepciones observadas en producción. [Estado y evidencia](ESTADO-PROYECTO.md#17122026--id-11c11d--preparación-del-histórico-provisorio) · [Procedimiento de operación](OPERACION-BACKEND.md#histórico-provisorio-de-ceo-obras-en-producción).
+
 ## Continuidad para el corte
 
 La propuesta toma el máximo entre el mayor número histórico más uno, el mayor operativo más uno, la configuración de Firebase, el siguiente valor seguro de la secuencia y el máximo externo confirmado más uno. El comando acepta `--external-max` para documentar este último valor en ambos modos. Sin él, el reporte indica que siguen pendientes las numeraciones externas.

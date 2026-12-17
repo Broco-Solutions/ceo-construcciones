@@ -168,6 +168,70 @@ docker exec ceo-postgres-test psql --username ceo_test --dbname ceo_restore_test
 
 Si `ceo_restore_test` ya existe, elegir otro nombre nuevo; no borrar una base existente para continuar. Validar migraciones, cantidades, stock/reservas, auditoría y healthcheck apuntando a la restaurada, sin modificar los datos originales. Registrar fecha, versión de pg_dump/servidor, identificador de copia, hash, resultado de restauración y responsable; luego retirar de forma controlada la copia temporal. La restauración de un respaldo real sobre producción exige una autorización específica y un plan de recuperación.
 
+## Histórico provisorio de CEO Obras en producción
+
+El importador administrativo vive en `apps/api/scripts/import-firebase-ceo-history.ts`. Usa el mismo análisis que el ensayo local. La carga escribe OC históricas, comprobantes informativos, vínculos históricos, idempotencia y auditoría. La secuencia se lee para detectar riesgos de numeración. La emisión de OC de la aplicación anterior sigue vigente durante la prueba provisoria.
+
+### Verificar el destino y generar el dry-run
+
+1. Verificá proyecto, entorno y servicio Postgres productivos contra [Demo online](DEMO-ONLINE.md). Usá el endpoint directo con `sslmode=require&sslaccept=strict` y la CA de confianza cuando corresponda. Si el servicio carece de endpoint público, abrí un túnel autenticado de Railway al puerto PostgreSQL del servicio verificado. En ese caso reenviá un puerto local distinto de 5432 en `127.0.0.1`, inyectá `DATABASE_URL` contra ese puerto y agregá `--production-tunnel`. Conservá el mismo endpoint local entre dry-run y ejecución.
+2. Por una sesión SQL ya verificada en ese servicio, obtené el nombre de base, el identificador de clúster y el OID de la base. La consulta requiere acceso a `pg_control_system()`. Calculá `CEO_TARGET_SHA256` antes de usar el importador con este orden de campos, todos como cadenas.
+
+```sql
+BEGIN READ ONLY;
+SELECT current_database(), system_identifier::text, oid::text
+FROM pg_catalog.pg_control_system()
+JOIN pg_catalog.pg_database ON datname = current_database();
+ROLLBACK;
+```
+
+```bash
+CEO_TARGET_SHA256="$(node -e 'const {createHash}=require("node:crypto"); console.log(createHash("sha256").update(JSON.stringify(process.argv.slice(1))).digest("hex"))' \
+  "$CEO_DB_NAME" "$CEO_SYSTEM_IDENTIFIER" "$CEO_DATABASE_OID")"
+```
+
+3. Guardá la exportación original y los reportes en rutas privadas fuera del checkout. El JSON debe tener permisos restrictivos, por ejemplo `0600`. Para la primera carga, confirmá el SHA-256 del archivo original. El ejemplo usa el túnel autenticado de Railway.
+
+```bash
+pnpm --dir apps/api exec tsx scripts/import-firebase-ceo-history.ts \
+  "$CEO_JSON_PATH" --report-dir "$CEO_REPORT_DIR" \
+  --production-dry-run --production-tunnel --production-target-sha256 "$CEO_TARGET_SHA256" \
+  --expected-sha256 615623a5300da48fc5c968ead681231915b0eabdfe25524ad2e2b69e2df4daf3
+```
+
+El dry-run usa una transacción de sólo lectura. Revisá `report.json` dentro del directorio privado, incluida la identidad del destino, la capacidad de conciliación de obras/proveedores y cada excepción. `report.planSha256` y `report.lot` son las confirmaciones del plan y del lote. La salida estándar contiene cantidades agregadas. Para reemplazar, generá el dry-run con el archivo posterior, su SHA-256 y `--replace-sha256 "$CEO_PREVIOUS_FILE_SHA256"`. La huella anterior es la del JSON importado.
+
+### Ejecución productiva autorizada
+
+Obtené autorización explícita del responsable para el lote, el destino, la ventana y el actor de Gerencia. Dentro de esa ventana, coordiná los escritores, tomá el respaldo previo y restaurá su exportación lógica en PostgreSQL 18 aislado según el procedimiento anterior. Revisá recuentos de migraciones, usuarios, OC, stock, reservas, auditoría y healthcheck. Conservá el respaldo recuperable cifrado en la ubicación aprobada. El respaldo manual de volumen de Railway y la exportación lógica tienen identificadores y evidencia de recuperación propios.
+
+Registrá la evidencia revisada en un JSON privado con permisos `0600`. El operador acredita la restauración con el archivo y sus verificaciones. El importador comprueba que la evidencia confirmada corresponde al destino y que las fechas son coherentes.
+
+| Campo | Valor |
+|---|---|
+| `targetSha256` | Huella del destino verificado |
+| `backupId` | Identificador de la exportación lógica restaurada |
+| `dumpSha256` | SHA-256 del archivo que se restauró |
+| `backupAt`, `restoredAt` | Fecha y hora ISO-8601 UTC de la copia y de su restauración comprobada |
+| `restoredDatabase` | Nombre de la base aislada, con sufijo `_test` o `-test` |
+| `postgresMajor` | Número `18` |
+| `verifiedBy` | Responsable que verificó restauración y healthcheck |
+
+Con el mismo destino e insumos del dry-run revisado, usá el siguiente comando. Inyectá `DATABASE_URL` desde el entorno seguro. `CEO_FILE_SHA256` corresponde a la fuente aprobada y `CEO_RECOVERY_SHA256` debe coincidir con `sha256sum "$CEO_RECOVERY_REPORT"`.
+
+```bash
+pnpm --dir apps/api exec tsx scripts/import-firebase-ceo-history.ts \
+  "$CEO_JSON_PATH" --report-dir "$CEO_REPORT_DIR" \
+  --production-execute --production-tunnel --production-target-sha256 "$CEO_TARGET_SHA256" \
+  --confirm-lot "$CEO_LOT" --actor-email "$CEO_GERENCIA_EMAIL" \
+  --expected-sha256 "$CEO_FILE_SHA256" --expected-plan-sha256 "$CEO_PLAN_SHA256" \
+  --recovery-report "$CEO_RECOVERY_REPORT" --recovery-sha256 "$CEO_RECOVERY_SHA256"
+```
+
+Para el reemplazo autorizado agregá `--replace-sha256 "$CEO_PREVIOUS_FILE_SHA256"`, igual que en su dry-run. El importador vuelve a verificar el destino, recalcula el plan con el bloqueo de escritura de las tablas involucradas y exige un actor activo de Gerencia. Si el plan cambió, generá un nuevo dry-run y revisalo de nuevo. Si hay una edición, una factura agregada, un vínculo externo o evidencia insuficiente de procedencia, la operación completa queda bloqueada y el reporte identifica los registros para conciliación. La eliminación usa los IDs del manifiesto y las huellas de las filas persistidas. El retiro y la nueva importación comparten una transacción. La auditoría y la marca de sustitución preservan la trazabilidad e impiden repetir el lote retirado.
+
+Al completar una ejecución autorizada, verificá los recuentos, una muestra por API/web, la auditoría del lote y el estado de OC operativas, stock, reservas y secuencia. En caso de fallo transaccional, verificá la reversión y repetí el dry-run. Una recuperación productiva posterior requiere autorización específica y la conciliación de los cambios posteriores al respaldo.
+
 ## Preparación de Railway: ejecución productiva pendiente de autorización
 
 No ejecutar esta secuencia mientras la misión sólo autorice preparar el despliegue. Las tareas de PR, build y pruebas no modifican producción.

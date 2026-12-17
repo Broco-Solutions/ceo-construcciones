@@ -1,5 +1,15 @@
 # Estado del proyecto — CEO Construcciones
 
+## 17/12/2026 · ID 11C/11D · Preparación del histórico provisorio
+
+Codex preparó la operación en `main` local sobre `ce7ecb7ecc11606989c87837ea960b080ed24791`. El dry-run de producción verificó la instancia primaria de PostgreSQL 18.7 por el túnel autenticado de Railway y leyó 3 OC operativas, 0 históricas, 3 comprobantes, 2 vínculos, 47 proveedores y 2 obras. Proyectó 607 OC históricas, 265 comprobantes y 358 vínculos, con 0 colisiones y 0 conflictos bloqueantes. Resultaron conciliadas 597 OC con proveedores. Ocho carecen de datos de identidad y dos carecen de correspondencia. Las 607 quedaron sin vincular a obras. Hay 13 referencias de factura para revisión. La numeración externa sigue pendiente de confirmar. La secuencia se mantuvo intacta.
+
+La exportación lógica independiente se restauró en PostgreSQL 18.7 aislado. Se verificaron las 15 migraciones, recuentos de usuarios, OC, stock, reservas y auditoría, y el healthcheck HTTP 200. La carga y su repetición dejaron 607 OC, 265 comprobantes y 358 vínculos, con las OC 1641, 1642, 1643, 1656 y 1786 presentes y la 1795 ausente. El reemplazo ensayado con una fuente posterior simulada agregó la 1795 y dejó 608 OC, con los mismos recuentos de comprobantes y vínculos. Se compararon huellas de las tablas ajenas a la carga, los comprobantes y vínculos preexistentes y la secuencia. Las pruebas focalizadas verificaron reversión forzada y bloqueo por correcciones manuales, facturas nuevas y vínculos operativos.
+
+Railway confirmó los calendarios DAILY, WEEKLY y MONTHLY y el respaldo manual `b6d7cd87-f332-4b8d-b49a-f32af56f75e5`. La restauración acreditada corresponde a la copia lógica. Sigue pendiente comprobar la retención contractual efectiva y contar con un respaldo previo recuperable para la ventana que el responsable autorice.
+
+**Verificación.** Pasaron 18 pruebas focalizadas de Firebase y 3 del artefacto API, el typecheck y el build API. Evidencia privada en `~/.local/state/ceo-construcciones-codex/id11cd-20261217/`. La preparación quedó sin commit, PR, despliegue ni escrituras productivas. [Procedimiento y comando](OPERACION-BACKEND.md#histórico-provisorio-de-ceo-obras-en-producción) · [Seguimiento](PLAN-PUESTA-EN-MARCHA-CEO.md#fase-4--migración-definitiva-y-puesta-en-marcha-id-11c11e).
+
 ## 17/12/2026 · ID 12C · Precarga de facturas desde el texto del PDF
 
 Codex incorporó en `main` local sobre `9db84285c668f16b0a304db70431a45e105419ed` la precarga de número, tipo, fecha, CUIT emisor, total y moneda a partir del texto digital cuando falta un QR fiscal interpretable. Las copias ORIGINAL y DUPLICADO generan una sola revisión. Los campos contradictorios quedan vacíos con un aviso. La moneda requiere confirmación si el texto solo muestra `$`. El proveedor se sugiere con una coincidencia única y exacta por CUIT. Las OC se eligen y se confirman aparte.

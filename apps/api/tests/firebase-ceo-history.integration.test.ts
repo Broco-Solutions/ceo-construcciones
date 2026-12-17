@@ -190,9 +190,87 @@ describe.skipIf(process.env.RUN_INTEGRATION !== "1" || process.env.RUN_INVOICE_L
     expect((await runFirebaseHistory(bytes, { confirmation })).status).toBe("imported");
   });
 
+  it("sustituye sólo un lote verificado y conserva el lote anterior si falla la auditoría", async () => {
+    const old = file([
+      row(firstNumber + 30, "replace-stable", { factura: { num: "PROVISORIO", total: 23, cuit: "", ts } }),
+      row(firstNumber + 31, "replace-removed"),
+    ]);
+    const next = file([
+      row(firstNumber + 30, "replace-stable", { notas: "Fuente posterior" }),
+      row(firstNumber + 32, "replace-added"),
+    ]);
+    const before = await operationalSnapshot();
+    const unrelated = await db.historicalPurchaseOrder.findUniqueOrThrow({ where: { number: firstNumber } });
+    const initial = await runFirebaseHistory(old, { confirmation: await confirm(old) });
+    expect(initial.status).toBe("imported");
+    const existing = await db.historicalPurchaseOrder.findUniqueOrThrow({ where: { number: firstNumber + 30 } });
+    const invoice = await db.purchaseInvoice.findFirstOrThrow({ where: { links: { some: { historicalPurchaseOrderId: existing.id } } } });
+    const replaceSha256 = initial.report.sha256;
+    const plan = await runFirebaseHistory(next, { replaceSha256 });
+    expect(plan).toMatchObject({ status: "dry-run", report: { replacement: { toRetire: { orders: 2, invoices: 1, links: 1 } } } });
+    const confirmation = { actorEmail, expectedSha256: plan.report.sha256, expectedPlanSha256: plan.report.planSha256 };
+
+    await db.$executeRaw`CREATE FUNCTION reject_firebase_replace_test() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'forced replacement rollback'; END $$`;
+    await db.$executeRaw`CREATE TRIGGER reject_firebase_replace_test BEFORE INSERT ON "AuditLog"
+      FOR EACH ROW WHEN (NEW.action = 'IMPORT_FIREBASE_HISTORY') EXECUTE FUNCTION reject_firebase_replace_test()`;
+    try {
+      await expect(runFirebaseHistory(next, { replaceSha256, confirmation })).rejects.toThrow(/forced replacement rollback/);
+      expect(await db.historicalPurchaseOrder.findUnique({ where: { id: existing.id } })).toEqual(existing);
+      expect(await db.purchaseInvoice.findUnique({ where: { id: invoice.id } })).toEqual(invoice);
+      expect((await runFirebaseHistory(next, { replaceSha256 })).report.planSha256).toBe(plan.report.planSha256);
+    } finally {
+      await db.$executeRaw`DROP TRIGGER reject_firebase_replace_test ON "AuditLog"`;
+      await db.$executeRaw`DROP FUNCTION reject_firebase_replace_test()`;
+    }
+
+    expect((await runFirebaseHistory(next, { replaceSha256, confirmation })).status).toBe("imported");
+    expect(await db.historicalPurchaseOrder.findUnique({ where: { id: existing.id } })).toMatchObject({
+      sourceData: { notas: "Fuente posterior" },
+    });
+    expect(await db.historicalPurchaseOrder.findUnique({ where: { number: firstNumber + 31 } })).toBeNull();
+    expect(await db.historicalPurchaseOrder.findUnique({ where: { number: firstNumber + 32 } })).toBeTruthy();
+    expect(await db.purchaseInvoice.findUnique({ where: { id: invoice.id } })).toBeNull();
+    expect(await db.historicalPurchaseOrder.findUnique({ where: { id: unrelated.id } })).toEqual(unrelated);
+    expect((await runFirebaseHistory(old)).report.conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "la fuente corresponde a un lote ya sustituido" }),
+    ]));
+    expect((await runFirebaseHistory(next, { confirmation: await confirm(next) })).status).toBe("already-imported");
+    expect(await operationalSnapshot()).toEqual(before);
+  });
+
+  it("bloquea facturas nuevas, correcciones manuales y vínculos ajenos en un reemplazo", async () => {
+    const old = file([row(firstNumber + 40, "replace-protected", { factura: { num: "PROTEGIDO", total: 19, cuit: "", ts } })]);
+    const initial = await runFirebaseHistory(old, { confirmation: await confirm(old) });
+    const next = file([row(firstNumber + 41, "replace-later")]);
+    const replaceSha256 = initial.report.sha256;
+    const archive = await db.historicalPurchaseOrder.findUniqueOrThrow({ where: { number: firstNumber + 40 } });
+    const imported = await db.purchaseInvoice.findFirstOrThrow({ where: { links: { some: { historicalPurchaseOrderId: archive.id } } } });
+    const newInvoice = await db.purchaseInvoice.create({ data: {
+      number: "MANUAL", numberKey: "manual", supplierName, createdById: actorId, changedById: actorId,
+    } });
+    const operational = await db.purchaseOrder.findUniqueOrThrow({ where: { number: orderNumber } });
+    const added = await db.purchaseInvoiceLink.create({ data: { invoiceId: newInvoice.id, historicalPurchaseOrderId: archive.id } });
+    const external = await db.purchaseInvoiceLink.create({ data: { invoiceId: imported.id, purchaseOrderId: operational.id } });
+    await db.purchaseInvoice.update({ where: { id: imported.id }, data: { paymentStatus: "PAID" } });
+
+    const dry = await runFirebaseHistory(next, { replaceSha256 });
+    expect(dry.status).toBe("blocked");
+    expect(dry.report.conflicts).toEqual(expect.arrayContaining([
+      { code: "filas modificadas, faltantes o con vínculos externos", details: { group: "invoices", ids: [imported.id] } },
+      { code: "filas modificadas, faltantes o con vínculos externos", details: { group: "links", ids: [added.id, external.id].sort() } },
+    ]));
+    await expect(runFirebaseHistory(next, {
+      replaceSha256, confirmation: { actorEmail, expectedSha256: dry.report.sha256, expectedPlanSha256: dry.report.planSha256 },
+    })).rejects.toThrow(/conflictos bloqueantes/);
+    expect(await db.historicalPurchaseOrder.findUnique({ where: { id: archive.id } })).toEqual(archive);
+    expect(await db.purchaseInvoiceLink.count({ where: { id: { in: [added.id, external.id] } } })).toBe(2);
+    expect(await db.historicalPurchaseOrder.count({ where: { number: firstNumber + 41 } })).toBe(0);
+  });
+
   it.skipIf(process.env.RUN_FIREBASE_SEQUENCE_TEST !== "1")("ensaya por separado la continuidad con ALTER SEQUENCE y dos altas concurrentes", async () => {
     const bytes = file([row(firstNumber + 7, "continuity")]);
-    const externalMax = firstNumber + 20;
+    const externalMax = firstNumber + 60;
     const dry = await runFirebaseHistory(bytes, { externalMax });
     const next = dry.report.numbering.proposedNext;
     expect(next).toBe(externalMax + 1);
